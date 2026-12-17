@@ -449,12 +449,7 @@ def get_job(conn: sqlite3.Connection, job_id: int) -> Job:
 
 
 def job_exists(conn: sqlite3.Connection, job_id: int) -> bool:
-    """Whether ``job_id`` exists, without loading the row or raising.
-
-    Branch addressing pre-checks an id-shaped token so it can distinguish a
-    missing job from a branch name; the command's own read follows as usual.
-    """
-
+    """Check for a missing target before the command reads the job."""
     return (
         conn.execute("SELECT 1 FROM deploy_queue WHERE id = ?", (job_id,)).fetchone()
         is not None

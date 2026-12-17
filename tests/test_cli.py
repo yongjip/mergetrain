@@ -2153,7 +2153,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["cancel", "feature/a"])
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", "feature/a"])
 
         self.assertEqual(code, 0)
         self.assertTrue(payload["ok"])
@@ -2169,7 +2169,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["dismiss", "feature/a"])
+        code, payload = self._run_queue_json(repo, ["dismiss", "--branch", "feature/a"])
 
         self.assertEqual(code, 0)
         self.assertTrue(payload["ok"])
@@ -2201,6 +2201,39 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", str(first.id)])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["job"]["id"], second.id)
+
+    def test_reject_conflicting_targets_before_any_mutation(self) -> None:
+        repo = self._queue_repo()
+        conn = connect(load_config(repo=repo).state.db)
+        try:
+            a = enqueue_job(conn, task="a", branch="feature/a")
+            b = enqueue_job(conn, task="b", branch="feature/b")
+            for job in (a, b):
+                mark_job(conn, job.id, status="blocked", note="gate failed")
+            before = [get_job(conn, j.id) for j in (a, b)]
+            targets = [[str(a.id)], ["--job", str(b.id)], ["--branch", a.branch]]
+            for command in ("cancel", "dismiss"):
+                choices = targets + ([["--all"]] if command == "dismiss" else [])
+                for left in choices:
+                    for right in choices:
+                        with self.subTest(command=command, left=left, right=right):
+                            code, _ = self._run_queue_json(repo, [command, *left, *right])
+                            self.assertNotEqual(code, 0)
+                            self.assertEqual([get_job(conn, j.id) for j in (a, b)], before)
+                for invalid in ([], [a.branch]):
+                    code, _ = self._run_queue_json(repo, [command, *invalid])
+                    self.assertNotEqual(code, 0)
+                    self.assertEqual([get_job(conn, j.id) for j in (a, b)], before)
+            for command, job in (("cancel", a), ("dismiss", b)):
+                code, _ = self._run_queue_json(repo, [command, "--job", str(job.id)])
+                self.assertEqual(code, 0)
+                self.assertEqual(get_job(conn, job.id).status, "canceled")
+        finally:
+            conn.close()
+
     def test_unknown_job_id_error_points_at_status_for_the_job_id(self) -> None:
         repo = self._queue_repo()
 
@@ -2214,7 +2247,7 @@ class CliTests(unittest.TestCase):
     def test_cancel_by_unknown_branch_names_the_cancelable_states(self) -> None:
         repo = self._queue_repo()
 
-        code, payload = self._run_queue_json(repo, ["cancel", "feature/none"])
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", "feature/none"])
 
         self.assertEqual(code, 1)
         self.assertEqual(payload["error"]["code"], "queue_error")
@@ -2225,7 +2258,7 @@ class CliTests(unittest.TestCase):
     def test_dismiss_by_unknown_branch_names_the_dismissable_states(self) -> None:
         repo = self._queue_repo()
 
-        code, payload = self._run_queue_json(repo, ["dismiss", "feature/none"])
+        code, payload = self._run_queue_json(repo, ["dismiss", "--branch", "feature/none"])
 
         self.assertEqual(code, 1)
         self.assertEqual(payload["error"]["code"], "queue_error")
@@ -2243,7 +2276,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["cancel", "feature/dup"])
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", "feature/dup"])
 
         self.assertEqual(code, 1)
         self.assertEqual(payload["error"]["code"], "queue_error")
@@ -2260,7 +2293,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["dismiss", "feature/a"])
+        code, payload = self._run_queue_json(repo, ["dismiss", "--branch", "feature/a"])
 
         self.assertEqual(code, 1)
         self.assertIn(
@@ -2286,7 +2319,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["cancel", "feature/a"])
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", "feature/a"])
 
         self.assertEqual(code, 1)
         self.assertIn("unresolved push", payload["error"]["message"])
@@ -2307,7 +2340,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["cancel", "feature/a"])
+        code, payload = self._run_queue_json(repo, ["cancel", "--branch", "feature/a"])
 
         self.assertEqual(code, 0)
         self.assertEqual(payload["job"]["id"], first.id)
@@ -2333,7 +2366,7 @@ class CliTests(unittest.TestCase):
         finally:
             conn.close()
 
-        code, payload = self._run_queue_json(repo, ["dismiss", "feature/a", "--force"])
+        code, payload = self._run_queue_json(repo, ["dismiss", "--branch", "feature/a", "--force"])
 
         self.assertEqual(code, 0)
         self.assertEqual([item["id"] for item in payload["dismissed"]], [job.id])

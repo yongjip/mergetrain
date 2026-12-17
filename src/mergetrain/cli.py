@@ -89,6 +89,22 @@ class _StructuredArgumentParser(_PublicArgumentParser):
         raise argparse.ArgumentError(None, _public_command_error(message))
 
 
+class _SingleTarget(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, "select exactly one target")
+        setattr(namespace, self.dest, True if self.nargs == 0 else values)
+
+
+def _add_target(parser: argparse.ArgumentParser, *, allow_all: bool = False) -> None:
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("job_id", nargs="?", type=int, metavar="JOB_ID")
+    target.add_argument("--job", type=int, action=_SingleTarget, metavar="JOB_ID")
+    target.add_argument("--branch", action=_SingleTarget, help="Branch with one active job")
+    if allow_all:
+        target.add_argument("--all", nargs=0, action=_SingleTarget, help="Dismiss every blocked/failed job")
+
+
 def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     parser_class = _StructuredArgumentParser if structured_errors else _PublicArgumentParser
     parser = parser_class(prog="mergetrain")
@@ -288,21 +304,13 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     p_unlock.set_defaults(func=cmd_unlock)
 
     p_cancel = subparsers.add_parser("cancel")
-    p_cancel.add_argument(
-        "job_or_branch",
-        help="Job id, or the branch of its one active job",
-    )
+    _add_target(p_cancel)
     p_cancel.add_argument("--note", default="")
     p_cancel.add_argument("--json", action="store_true")
     p_cancel.set_defaults(func=cmd_cancel)
 
     p_dismiss = subparsers.add_parser("dismiss")
-    p_dismiss.add_argument(
-        "job_or_branch",
-        nargs="?",
-        help="Job to dismiss by id or branch (or use --all)",
-    )
-    p_dismiss.add_argument("--all", action="store_true", help="Dismiss every blocked/failed job")
+    _add_target(p_dismiss, allow_all=True)
     p_dismiss.add_argument(
         "--force",
         action="store_true",

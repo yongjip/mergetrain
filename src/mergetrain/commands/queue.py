@@ -294,25 +294,15 @@ def cmd_supersede(args: argparse.Namespace) -> int:
     return 0
 
 
-def _resolve_job_or_branch(conn: sqlite3.Connection, token: str, *, action: str) -> int:
-    """Resolve one job id or branch name to a job id (pure addressing sugar).
-
-    Job ids keep precedence over branch names, so every existing invocation
-    keeps its meaning. A branch must name exactly one non-terminal job — the
-    same uniqueness enqueue enforces — and the resolved id then runs the
-    command's unchanged state guards. No new state transition exists here.
-    """
-
-    try:
-        job_id = int(token)
-    except ValueError:
-        job_id = None
+def _resolve_target(conn: sqlite3.Connection, args: argparse.Namespace, *, action: str) -> int:
+    job_id = args.job if args.job is not None else args.job_id
     if job_id is not None:
         if not job_exists(conn, job_id):
             raise QueueError(
                 f"job not found: {job_id}; check 'mergetrain status' for the job id"
             )
         return job_id
+    token = args.branch
     jobs = nonterminal_branch_jobs(conn, token)
     if not jobs:
         states = (
@@ -345,14 +335,7 @@ def cmd_dismiss(args: argparse.Namespace) -> int:
         if args.all:
             targets = list_dismissable_jobs(conn)
         else:
-            if args.job_or_branch is None:
-                raise QueueError("dismiss requires a job id or --all")
-            targets = [
-                get_job(
-                    conn,
-                    _resolve_job_or_branch(conn, args.job_or_branch, action="dismiss"),
-                )
-            ]
+            targets = [get_job(conn, _resolve_target(conn, args, action="dismiss"))]
         dismissed: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
         for target in targets:
@@ -389,7 +372,7 @@ def cmd_cancel(args: argparse.Namespace) -> int:
     config = config_from_args(args)
     conn = connect(config.state.db)
     try:
-        job_id = _resolve_job_or_branch(conn, args.job_or_branch, action="cancel")
+        job_id = _resolve_target(conn, args, action="cancel")
         job = cancel_job(conn, job_id, note=args.note or "")
     finally:
         conn.close()
