@@ -87,6 +87,7 @@ class QueueConfig:
     heartbeat_interval_seconds: int = 10
     command_timeout_seconds: int = 3600
     processing: str = "batch"
+    lookahead: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -798,6 +799,7 @@ def load_config(
             key="queue.command_timeout_seconds",
         ),
         processing=processing,
+        lookahead=_boolean(queue_data.get("lookahead", False), key="queue.lookahead"),
     )
 
     notify_data = _as_mapping(data, "notify")
@@ -881,6 +883,8 @@ def load_config(
             fingerprints=fingerprints,
         ),
     )
+    if queue.lookahead and (processing != "ordered" or not deploy.reuse.enabled):
+        raise ConfigError("queue.lookahead requires ordered processing and deploy.reuse.enabled")
     gates = _as_gate_list(
         data.get("gates", []),
         key="gates",

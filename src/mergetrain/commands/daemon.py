@@ -11,6 +11,7 @@ from ..daemon import daemon_loop
 from ..deploy_plan import deploy_destination_sha, deploy_execution_policy_sha
 from ..errors import QueueError
 from ..git_runner import GitRunner
+from ..lookahead import Lookahead
 from ..models import Job
 from ..persistence.leases import default_owner
 
@@ -71,43 +72,58 @@ def cmd_daemon(args: argparse.Namespace) -> int:
             approval_snapshot[:] = [current_config()]
         return approval_snapshot[0].queue.processing
 
+    ahead = Lookahead() if not args.once and not args.validate_only else None
+
     def process_batch(conn, jobs: list[Job]) -> object:  # type: ignore[no-untyped-def]
         # Run the config the claim just compared with each job's approval. A
         # reload could read a file edited after the claim, and the runner's
         # own checks reload the file too, so they would never see the policy
         # it actually runs. Validate-only mode compares no approval.
         latest = approval_snapshot.pop() if approval_snapshot else current_config()
-        return GitRunner(latest).process_batch(
-            conn,
-            jobs,
-            deploy=not args.validate_only,
-            keep_worktree=args.keep_worktree,
-            owner=owner,
-            ttl_minutes=config.queue.lock_ttl_minutes,
-        )
+        runner = GitRunner(latest, lookahead=ahead) if latest.queue.lookahead else GitRunner(latest)
+        landed = False
+        try:
+            results = runner.process_batch(
+                conn,
+                jobs,
+                deploy=not args.validate_only,
+                keep_worktree=args.keep_worktree,
+                owner=owner,
+                ttl_minutes=config.queue.lock_ttl_minutes,
+            )
+            if ahead and latest.queue.lookahead:
+                landed = len(results) == 1 and results[0].status == "deployed"
+            return results
+        finally:
+            if ahead and not landed:
+                ahead.discard()
 
-    outcome = daemon_loop(
-        db_path=str(config.state.db),
-        process_batch=process_batch,
-        owner=owner,
-        interval_seconds=args.interval or config.queue.daemon_interval_seconds,
-        lock_ttl_minutes=config.queue.lock_ttl_minutes,
-        once=args.once,
-        say=say_now,
-        notifier=configured_notifier(config.notify) if args.notify else None,
-        notification_name=config.project.name,
-        notification_path=str(config.repo),
-        notification_transitions=config.notify.transitions,
-        notification_state_path=repo_notify_state_path(config.state.db),
-        validate_only=args.validate_only,
-        processing=current_processing,
-        approval_destination_sha=(
-            "" if args.validate_only else current_destination_sha
-        ),
-        approval_execution_policy_sha=(
-            ""
-            if args.validate_only
-            else current_execution_policy_sha
-        ),
-    )
+    try:
+        outcome = daemon_loop(
+            db_path=str(config.state.db),
+            process_batch=process_batch,
+            owner=owner,
+            interval_seconds=args.interval or config.queue.daemon_interval_seconds,
+            lock_ttl_minutes=config.queue.lock_ttl_minutes,
+            once=args.once,
+            say=say_now,
+            notifier=configured_notifier(config.notify) if args.notify else None,
+            notification_name=config.project.name,
+            notification_path=str(config.repo),
+            notification_transitions=config.notify.transitions,
+            notification_state_path=repo_notify_state_path(config.state.db),
+            validate_only=args.validate_only,
+            processing=current_processing,
+            approval_destination_sha=(
+                "" if args.validate_only else current_destination_sha
+            ),
+            approval_execution_policy_sha=(
+                ""
+                if args.validate_only
+                else current_execution_policy_sha
+            ),
+        )
+    finally:
+        if ahead:
+            ahead.close()
     return _once_exit_code(outcome) if args.once else 0

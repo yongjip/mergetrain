@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The continuous auto daemon can check the next ordered submission while
+  current checks run. Opt in with `queue.lookahead: true` and validated
+  reuse. Upgrade both CLI and daemon before enabling it on a drained queue.
+  Push order and the default batch policy are unchanged.
+
 ## 3.7.1 - 2026-10-27
 
 ### Upgrade notes

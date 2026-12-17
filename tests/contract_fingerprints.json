@@ -1283,6 +1283,7 @@
             "daemon_interval_seconds": null,
             "heartbeat_interval_seconds": null,
             "lock_ttl_minutes": null,
+            "lookahead": null,
             "processing": null
           },
           "repo": null,

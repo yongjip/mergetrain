@@ -299,6 +299,30 @@ Ready train. The change is part of execution-policy approval; existing auto
 jobs from the other policy block rather than silently gaining new behavior.
 Follow [the upgrade procedure](upgrading.md) when older runners are installed.
 
+### Overlap two ordered submissions
+
+Set `queue.lookahead: true` with `queue.processing: ordered` and
+`deploy.reuse.enabled: true` for the continuous single-repository auto daemon.
+The default is off. Enable it only when gates can run concurrently in separate
+worktrees. Each worktree has its own gate worker budget. Use
+`${integration_ref}` or `MERGETRAIN_INTEGRATION_REF` for comparisons. The
+successor sees its predicted base SHA, while a hard-coded remote branch could
+still point to the previous landing. Avoid shared writable caches and fixed ports.
+
+While the current submission runs gates, the daemon checks for the next
+approved submission at startup of that phase and on heartbeats. It tests
+the successor on the exact candidate commit in a detached worktree. The
+successor stays queued. Only the ordered head can push. The head's log names
+the speculative log. Failure of the head holds the queue until resolution.
+Conflicts or worker failure fall back to normal processing at the head.
+A restart drops speculative work. A changed base invalidates it. Reuse checks
+the pinned branch, policy, tree, age and toolchain before the usual mandatory
+pre-push checks. One-shot, Hub, and manual runs use ordinary ordered processing.
+
+Finish outstanding approvals and resolve earlier failures before changing
+policy. Upgrade the submitting CLI and daemon together. Older versions may
+ignore the setting and cannot share approval hashes with enabled runners.
+
 ## `notify`
 
 ```yaml

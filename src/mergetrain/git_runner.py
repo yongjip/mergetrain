@@ -44,9 +44,10 @@ from .git_ops import (
     git_rev_parse,
     git_worktree_clean,
 )
+from .lookahead import Lookahead
 from .models import Job
 from .persistence.events import record_run_event
-from .persistence.jobs import get_job, mark_job
+from .persistence.jobs import get_job, mark_job, ordered_window
 from .persistence.leases import refresh_runner_lock
 from .persistence.transactions import utc_now
 from .reuse import ReuseCheck, ReuseDecision
@@ -131,7 +132,8 @@ class _TrainRun:
 class GitRunner:
     """Executes queued branches in temporary Git worktrees."""
 
-    def __init__(self, config: MergetrainConfig):
+    def __init__(self, config: MergetrainConfig, *, lookahead: Lookahead | None = None):
+        self._lookahead = lookahead if config.queue.lookahead else None
         self.config = config
         self.repo = config.repo
         self._gates = GateRunner(config)
@@ -976,8 +978,14 @@ class GitRunner:
                     ),
                 )
                 run.integration_base_sha = git_rev_parse(worktree, "HEAD")
-                if deploying_validated:
-                    stopped = self._restore_validated_train(run)
+                candidate = None
+                if self._lookahead and deploy and not deploying_validated and len(jobs) == 1:
+                    candidate = self._lookahead.take(
+                        jobs[0], run.integration_base_sha, run.pulse, run.log,
+                        partial(self._offer_successor, run),
+                    )
+                if deploying_validated or candidate:
+                    stopped = self._restore_validated_train(run, [candidate] if candidate else None)
                     if stopped is not None:
                         return stopped
 
@@ -1053,7 +1061,9 @@ class GitRunner:
                     keep_worktree=keep_worktree or persistent_workspace,
                 )
 
-    def _restore_validated_train(self, run: _TrainRun) -> list[Job] | None:
+    def _restore_validated_train(
+        self, run: _TrainRun, evidence: list[Job] | None = None
+    ) -> list[Job] | None:
         """Check a validated train's heads, and restore its exact commit if reuse allows.
 
         Returns the finished jobs when the heads no longer match the
@@ -1061,18 +1071,19 @@ class GitRunner:
         declined reuse records why the gates run again.
         """
 
-        validation_bases = {job.validation_base_sha for job in run.jobs}
+        validated = evidence or run.jobs
+        validation_bases = {job.validation_base_sha for job in validated}
         try:
             run.merge_shas = {
                 job.id: self._merge_sha_for_job(job, deploying_validated=True)
-                for job in run.jobs
+                for job in validated
             }
         except MergeBlocked as exc:
             note = f"validated train identity check failed: {exc}"
             return run.block_all(note)
         if self.config.deploy.reuse.enabled:
             reuse_decision = self._validation.decide(
-                run.jobs,
+                validated,
                 worktree=run.worktree,
                 integration_base_sha=run.integration_base_sha,
                 log=run.log,
@@ -1307,11 +1318,21 @@ class GitRunner:
             return run.results
         return None
 
+    def _offer_successor(self, run: _TrainRun, base: str) -> None:
+        if self._lookahead and run.deploy and len(run.jobs) == 1 and run.jobs[0].auto_deploy:
+            window = ordered_window(run.conn, 2)
+            following = window[1] if len(window) == 2 and window[0].id == run.jobs[0].id else None
+            self._lookahead.schedule(self.config, run.jobs[0], following, base, run.log)
+
     def _run_train_gates(self, run: _TrainRun) -> None:
         """Run every gate over the assembled train, or reuse its validated gates.
 
         Then check that the gates left the gated commit and a clean tree.
         """
+
+        def pulse() -> None:
+            run.pulse()
+            self._offer_successor(run, run.deploy_sha)
 
         gate_progress = self._gate_progress_callback(run.emit)
         if run.reuse_fallback_reason:
@@ -1331,20 +1352,22 @@ class GitRunner:
             ),
             detail=run.reused_validation_sha,
         )
+        if self._lookahead:
+            pulse()
         if run.reused_validation_sha:
             self._gates.run_reused_gates(
                 worktree=run.worktree,
                 validation_sha=run.reused_validation_sha,
                 base_ref=run.integration_base_sha,
                 log=run.log,
-                pulse=run.pulse,
+                pulse=pulse,
                 on_gate=gate_progress,
             )
         else:
             self._gates.run_gates(
                 worktree=run.worktree,
                 log=run.log,
-                pulse=run.pulse,
+                pulse=pulse,
                 on_gate=gate_progress,
                 base_ref=run.integration_base_sha,
                 head_ref=run.deploy_sha,
