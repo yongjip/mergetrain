@@ -1015,3 +1015,14 @@ when another configured checkout or an unconfigured directory is requested.
 Success means a refused cross-scope read, enqueue, validation, or deploy
 never starts a CLI or changes either queue; ordinary independent queues and
 shared linked-worktree queues still work.
+
+## Ordered validation overlap
+
+A mobile icon waited over 46 minutes behind a failed three-job batch. Gate
+parallelism inside a single worktree cannot check the next submission during
+that wait. The advanced, default-off `queue.lookahead` boolean allows the
+single-repository auto daemon one speculative successor for ordered queues
+with exact reuse. It changes approval identity only when enabled. Its cost
+is a second worktree and gate budget. No new command, state, database record
+type, MCP tool or generated configuration section is required. Reconsider
+the option if overlap cannot reduce serial gate time in real repositories.

@@ -648,17 +648,22 @@ def ordered_head(conn: sqlite3.Connection) -> Job | None:
     old attempt atomically and transfers its position to the replacement.
     """
 
+    jobs = ordered_window(conn, 1)
+    return jobs[0] if jobs else None
+
+
+def ordered_window(conn: sqlite3.Connection, limit: int) -> list[Job]:
     placeholders = _status_placeholders(ACTIVE_STATUSES)
-    row = conn.execute(
+    rows = conn.execute(
         f"""
         SELECT * FROM deploy_queue
         WHERE status IN ({placeholders})
         ORDER BY CASE WHEN queue_order > 0 THEN queue_order ELSE id END, id
-        LIMIT 1
+        LIMIT ?
         """,
-        ACTIVE_STATUSES,
-    ).fetchone()
-    return Job.from_row(row) if row is not None else None
+        (*ACTIVE_STATUSES, limit),
+    )
+    return [Job.from_row(row) for row in rows]
 
 
 def list_jobs_fifo(conn: sqlite3.Connection, *, status: str = "queued") -> list[Job]:
