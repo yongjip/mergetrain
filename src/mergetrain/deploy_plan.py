@@ -49,6 +49,8 @@ def _execution_policy_identity(config: MergetrainConfig) -> dict[str, Any]:
         # Earlier unreleased ordered approvals also required post-push verify
         # to finish before the next landing. Do not silently relax that policy.
         identity["processing_version"] = 2
+    if config.queue.lookahead:
+        identity["lookahead"] = True
     return identity
 
 
