@@ -141,6 +141,13 @@ grammar.
 The state response tells the operator which exceptional command is appropriate.
 Do not memorize this table or infer recovery from raw SQLite state.
 
+Select exactly one target for `cancel` or `dismiss`. For example,
+`cancel 123` and `cancel --job 123` both select job 123. Use
+`cancel --branch 123` for the branch named `123`. Likewise, use
+`dismiss --job 123` or `dismiss --branch feature/a`. A branch must match
+exactly one non-terminal job. The usual state checks and train cancellation
+rules still apply. `dismiss --all` cannot be combined with another target.
+
 ## Removed interfaces
 
 mergetrain deliberately rejects removed spellings with

@@ -67,6 +67,15 @@ input, listener, queue state or approval path; the surface baseline is unchanged
 Success is the same selected shape in light/dark metadata and website assets.
 Remove these mappings only if their corresponding existing adapter is retired.
 
+Explicit recovery targets (2026-12-18) consolidate two existing recovery
+commands. Operators often know the branch but need a status lookup for its
+job ID. The optional selectors `--branch` and `--job` remove that lookup and
+distinguish numeric branches from IDs. Positional IDs remain compatible.
+A branch must resolve to one non-terminal job. Conflicting targets must
+leave the queue unchanged. Existing train rules, state checks and approval
+boundaries apply. The public command and MCP tool counts stay unchanged.
+Retire the selectors if recovery no longer uses branch names.
+
 Recovery guidance correction (2026-09-06): the local 2048 pilot reproduced a
 duplicate-branch error recommending `--allow-duplicate`, which v3 rejects as a
 removed option. Existing `retry` successfully replaces the fixed blocked/failed

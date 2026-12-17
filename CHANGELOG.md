@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use `cancel --branch NAME` or `dismiss --branch NAME` to select one active
+  job. Both commands accept `--job ID` and the existing positional ID.
+  Conflicting targets, including a target with `dismiss --all`, now fail
+  before any queue changes.
 - The continuous auto daemon can check the next ordered submission while
   current checks run. Opt in with `queue.lookahead: true` and validated
   reuse. Upgrade both CLI and daemon before enabling it on a drained queue.
