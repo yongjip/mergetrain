@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Configure 2–8 ordered validation slots and optional shared gate worker and
+  memory budgets. The two-slot default preserves existing approvals.
+- Status can report an active run estimate. Stats reports per-gate reuse rates.
+  The optional JSON fields `active_run_estimate` and `reuse_rate` are additive.
+
 - Ordered lookahead can share successful, deterministic checks across stacked
   submissions. Opt in per gate with `cache_inputs` and environment fingerprints.
   Upgrade both CLI and daemon before changing the policy on an idle queue.

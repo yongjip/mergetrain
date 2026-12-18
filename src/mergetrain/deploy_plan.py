@@ -51,6 +51,8 @@ def _execution_policy_identity(config: MergetrainConfig) -> dict[str, Any]:
         identity["processing_version"] = 2
     if config.queue.lookahead:
         identity["lookahead"] = True
+        if config.queue.validation_slots != 2:
+            identity["validation_slots"] = config.queue.validation_slots
     return identity
 
 

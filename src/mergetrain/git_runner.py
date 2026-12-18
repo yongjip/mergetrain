@@ -137,7 +137,7 @@ class GitRunner:
         self._lookahead = lookahead if config.queue.lookahead else None
         self.config = config
         self.repo = config.repo
-        self._gates = GateRunner(config)
+        self._gates = GateRunner(config, self._lookahead.budget if self._lookahead else None)
         self._validation = ValidationReuse(config, self._gates)
         self._worktrees = WorktreeManager(config, self._gates)
         self._pushes = AtomicPush(config)
@@ -1309,8 +1309,8 @@ class GitRunner:
 
     def _offer_successor(self, run: _TrainRun, base: str) -> None:
         if self._lookahead and run.deploy and len(run.jobs) == 1 and run.jobs[0].auto_deploy:
-            window = ordered_window(run.conn, 2)
-            following = window[1] if len(window) == 2 and window[0].id == run.jobs[0].id else None
+            window = ordered_window(run.conn, self.config.queue.validation_slots)
+            following = window[1:] if window and window[0].id == run.jobs[0].id else []
             self._lookahead.schedule(self.config, run.jobs[0], following, base, run.log)
 
     def _run_train_gates(self, run: _TrainRun) -> None:

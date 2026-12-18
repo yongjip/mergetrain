@@ -299,12 +299,12 @@ Ready train. The change is part of execution-policy approval; existing auto
 jobs from the other policy block rather than silently gaining new behavior.
 Follow [the upgrade procedure](upgrading.md) when older runners are installed.
 
-### Overlap two ordered submissions
+### Overlap ordered submissions
 
 Set `queue.lookahead: true` with `queue.processing: ordered` and
 `deploy.reuse.enabled: true` for the continuous single-repository auto daemon.
 The default is off. Enable it only when gates can run concurrently in separate
-worktrees. Each worktree has its own gate worker budget. Use
+worktrees. Each worktree has its own local gate worker budget. Use
 `${integration_ref}` or `MERGETRAIN_INTEGRATION_REF` for comparisons. The
 successor sees its predicted base SHA, while a hard-coded remote branch could
 still point to the previous landing. Avoid shared writable caches and fixed ports.
@@ -318,6 +318,45 @@ Conflicts or worker failure fall back to normal processing at the head.
 A restart drops speculative work. A changed base invalidates it. Reuse checks
 the pinned branch, policy, tree, age and toolchain before the usual mandatory
 pre-push checks. One-shot, Hub, and manual runs use ordinary ordered processing.
+
+Set `queue.validation_slots` to a value from 2 to 8 with lookahead enabled.
+The default of 2 includes the current head and one successor. The daemon
+can start another candidate on each heartbeat once the preceding merge
+commit exists. If a candidate changes, the daemon discards the results for
+that candidate and all dependent successors. A manual job, cancellation,
+or different approval stops the speculative chain. Turn off lookahead and
+omit the slot count for serial validation.
+
+For example, the following excerpt allows three submissions, with up to four
+worker units per worktree and six across the daemon. A test with a declared
+cost of 4 GiB and three workers can overlap one other such test.
+
+```yaml
+queue:
+  processing: ordered
+  lookahead: true
+  validation_slots: 3
+deploy:
+  reuse:
+    enabled: true
+gate_parallelism:
+  max_workers: 4
+  total_workers: 6
+  memory_mb: 8192
+gates:
+  - name: tests
+    run: python -m pytest -n 3
+    workers: 3
+    memory_mb: 4096
+```
+
+Both shared budgets are optional. If you set a memory budget, give every
+configured gate a positive `memory_mb` cost that fits the budget. Worker
+costs default to one. The scheduler waits for both budgets before starting
+a command. Waiting counts toward the plan timeout. Cache lookups happen
+before admission. The limits cover configured gate commands in this daemon.
+They rely on declared costs. They do not cap actual process memory, change
+the command's own worker count, or include Git, fingerprints or verify hooks.
 
 Finish outstanding approvals and resolve earlier failures before changing
 policy. Upgrade the submitting CLI and daemon together. Older versions may

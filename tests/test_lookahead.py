@@ -22,7 +22,11 @@ from mergetrain.persistence.connection import connect
 from mergetrain.persistence.jobs import enqueue_job, get_job
 
 
-class LookaheadTests(unittest.TestCase):
+class _LookaheadFixture(unittest.TestCase):
+    extra_queue = ""
+    extra_config = ""
+    extra_gate = ""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -63,9 +67,12 @@ else:
         )
         self.path = self.repo / ".mergetrain.yaml"
         self.path.write_text(
-            self.path.read_text().replace(
-                "queue:\n", "queue:\n  processing: ordered\n  lookahead: true\n"
+            self.path.read_text()
+            .replace(
+                "queue:\n", f"queue:\n  processing: ordered\n  lookahead: true\n{self.extra_queue}"
             )
+            .replace("  - name: marker\n", "  - name: marker\n" + self.extra_gate)
+            + self.extra_config
         )
         self.config = load_config(repo=self.repo)
         self.conn = connect(self.config.state.db)
@@ -108,6 +115,72 @@ else:
             ),
         )
 
+    def enqueue_third(self):
+        branch = self.root / "c"
+        git(self.repo, "worktree", "add", "-b", "feature/c", str(branch), "main")
+        (branch / "c.txt").write_text("c")
+        git(branch, "add", "c.txt")
+        git(branch, "commit", "-m", "c")
+        return enqueue_job(
+            self.conn,
+            task="third",
+            branch="feature/c",
+            auto_deploy=True,
+            base_sha=self.base,
+            head_sha=git(branch, "rev-parse", "HEAD"),
+            approval_destination_sha=deploy_destination_sha(self.config),
+            approval_execution_policy_sha=deploy_execution_policy_sha(self.config),
+        )
+
+
+class SharedLimitTests(_LookaheadFixture):
+    extra_config = "\ngate_parallelism:\n  memory_mb: 700\n"
+    extra_gate = "    memory_mb: 400\n"
+
+    def test_memory_admission_covers_head_and_successor(self):
+        (self.root / "check.py").write_text("""
+from pathlib import Path
+import time
+root = Path(__file__).parent
+lock = root / "active"
+lock.mkdir()
+try:
+    time.sleep(0.5)
+    (root / ("b.done" if Path("b.txt").exists() else "a.done")).touch()
+finally:
+    lock.rmdir()
+""")
+        self.assertEqual(self.config.gates[0].memory_mb, 400)
+        self.assertEqual(self.tick(), "landed:1")
+        self.assertEqual(self.tick(), "landed:1")
+        self.assertTrue((self.root / "a.done").exists())
+        self.assertTrue((self.root / "b.done").exists())
+        job = get_job(self.conn, self.ids[1])
+        self.assertEqual(job.reused_validation_sha, job.deploy_sha)
+
+
+class ThreeSlotTests(_LookaheadFixture):
+    extra_queue = "  validation_slots: 3\n"
+
+    def test_three_checks_overlap_and_only_the_current_job_can_land(self):
+        check = self.root / "check.py"
+        check.write_text(
+            check.read_text().replace("(root / 'second').exists()", "(root / 'third').exists()")
+        )
+        (self.root / "wait-for-third").touch()
+        third = self.enqueue_third()
+        for job_id in [*self.ids, third.id]:
+            self.assertEqual(self.tick(), "landed:1")
+            self.assertTrue((self.root / "third").exists())
+            job = get_job(self.conn, job_id)
+            self.assertEqual(job.status, "deployed")
+            self.assertEqual(git(self.remote, "rev-parse", "main"), job.deploy_sha)
+            if job_id != self.ids[0]:
+                self.assertEqual(job.reused_validation_sha, job.deploy_sha)
+        self.assertEqual(len((self.root / "second").read_text().splitlines()), 1)
+
+
+class LookaheadTests(_LookaheadFixture):
     def test_continuous_daemon_uses_the_same_worker_across_ticks(self):
         package = Path(__file__).resolve().parents[1] / "src"
         daemon = subprocess.Popen(
@@ -157,9 +230,9 @@ else:
             {"cancel_requested_at": "now"},
         ):
             self.ahead.schedule(
-                self.config, first, replace(second, **change), self.base, StringIO()
+                self.config, first, [replace(second, **change)], self.base, StringIO()
             )
-            self.assertIsNone(self.ahead.future)
+            self.assertFalse(self.ahead.slots)
 
     def test_overlap_and_exact_reuse_in_order(self):
         self.assertEqual(self.tick(), "landed:1")
@@ -175,21 +248,7 @@ else:
     def test_next_pair_overlaps_while_second_is_still_running(self):
         (self.root / "wait-for-third").touch()
         self.assertEqual(self.tick(), "landed:1")
-        branch = self.root / "c"
-        git(self.repo, "worktree", "add", "-b", "feature/c", str(branch), "main")
-        (branch / "c.txt").write_text("c")
-        git(branch, "add", "c.txt")
-        git(branch, "commit", "-m", "c")
-        third = enqueue_job(
-            self.conn,
-            task="third",
-            branch="feature/c",
-            auto_deploy=True,
-            base_sha=self.base,
-            head_sha=git(branch, "rev-parse", "HEAD"),
-            approval_destination_sha=deploy_destination_sha(self.config),
-            approval_execution_policy_sha=deploy_execution_policy_sha(self.config),
-        )
+        third = self.enqueue_third()
         self.assertEqual(self.tick(), "landed:1")
         self.assertTrue((self.root / "third").exists())
         self.assertEqual(self.tick(), "landed:1")

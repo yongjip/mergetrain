@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from .budget import GateBudget
 from .command_runner import (
     Pulse,
     PulseSchedule,
@@ -59,7 +60,8 @@ def gate_dependencies(gates: Sequence[GateConfig]) -> dict[str, tuple[str, ...]]
 class GateRunner:
     """Execute configured gates while keeping ordering and resource policy explicit."""
 
-    def __init__(self, config: MergetrainConfig):
+    def __init__(self, config: MergetrainConfig, budget: GateBudget | None = None):
+        self.budget = budget or GateBudget()
         self.config = config
         self.gates = effective_gates(config)
 
@@ -173,12 +175,13 @@ class GateRunner:
                         stamp = evidence.lookup(gate.name, batch_cancel)
                         if stamp:
                             return _GateOutcome(f"\n## reused gate: {gate.name} ({stamp})\n", reused_at=stamp)
-                    self.run_gate(
-                        gate,
-                        worktree=worktree,
-                        log=gate_log,
-                        cancel_event=batch_cancel,
-                    )
+                    with self.budget.admit(gate, self.config.gate_parallelism, batch_cancel):
+                        self.run_gate(
+                            gate,
+                            worktree=worktree,
+                            log=gate_log,
+                            cancel_event=batch_cancel,
+                        )
                 except BaseException as exc:
                     if not isinstance(exc, CancellationRequested):
                         batch_cancel.set()

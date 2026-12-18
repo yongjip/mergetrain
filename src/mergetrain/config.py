@@ -33,7 +33,7 @@ NOTIFY_TRANSITIONS = ("landed", "blocked", "needs_reconcile", "daemon_paused")
 BUILTIN_DIFF_CHECK_NAME = "diff-check"
 BUILTIN_DIFF_CHECK_TEMPLATE = "git diff --check ${integration_ref}..HEAD"
 # How a gate runs within the plan; verify hooks and fingerprints have none.
-_GATE_EXECUTION_FIELDS = ("parallel_group", "needs", "workers", "timeout_seconds", "cache_inputs")
+_GATE_EXECUTION_FIELDS = ("parallel_group", "needs", "workers", "timeout_seconds", "cache_inputs", "memory_mb")
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +88,7 @@ class QueueConfig:
     command_timeout_seconds: int = 3600
     processing: str = "batch"
     lookahead: bool = False
+    validation_slots: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +118,7 @@ class GateConfig:
     workers: int = 1
     timeout_seconds: int | None = None
     cache_inputs: tuple[str, ...] = ()
+    memory_mb: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +133,8 @@ class GateParallelismConfig:
 
     max_workers: int = 1
     timeout_seconds: int | None = None
+    total_workers: int = 0
+    memory_mb: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +178,11 @@ class MergetrainConfig:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if self.queue.validation_slots == 2:
+            data["queue"].pop("validation_slots")
+        for key in ("total_workers", "memory_mb"):
+            if not data["gate_parallelism"][key]:
+                data["gate_parallelism"].pop(key)
         workspace = data["state"].pop("validation_workspace")
         data["state"] = {key: str(value) for key, value in data["state"].items()}
         workspace["cache_paths"] = list(workspace["cache_paths"])
@@ -189,6 +198,8 @@ class MergetrainConfig:
                 gate["paths"] = list(paths)
             else:
                 gate.pop("paths", None)
+            if not gate.get("memory_mb"):
+                gate.pop("memory_mb", None)
             if gate.get("cache_inputs"):
                 gate["cache_inputs"] = list(gate["cache_inputs"])
             else:
@@ -540,6 +551,8 @@ def _as_gate_list(
                 always_rerun_on_deploy=always_rerun,
                 paths=paths,
                 cache_inputs=tuple(inputs),
+                memory_mb=_positive_int(item["memory_mb"], key=f"{key}[{index}].memory_mb")
+                if "memory_mb" in item else 0,
                 parallel_group=parallel_group,
                 needs=needs,
                 workers=workers,
@@ -816,7 +829,11 @@ def load_config(
     processing = queue_data.get("processing", "batch")
     if not isinstance(processing, str) or processing not in {"batch", "ordered"}:
         raise ConfigError("queue.processing must be 'batch' or 'ordered'")
+    slots = _positive_int(queue_data.get("validation_slots", 2), key="queue.validation_slots")
+    if not 2 <= slots <= 8 or ("validation_slots" in queue_data and not queue_data.get("lookahead")):
+        raise ConfigError("queue.validation_slots requires lookahead and a value from 2 to 8")
     queue = QueueConfig(
+        validation_slots=slots,
         lock_ttl_minutes=lock_ttl_minutes,
         daemon_interval_seconds=_positive_int(
             queue_data.get("daemon_interval_seconds", 15),
@@ -875,7 +892,14 @@ def load_config(
 
     gate_parallelism_data = _as_mapping(data, "gate_parallelism")
     raw_gate_plan_timeout = gate_parallelism_data.get("timeout_seconds")
+    def budget(name: str) -> int:
+        if name not in gate_parallelism_data:
+            return 0
+        return _positive_int(gate_parallelism_data[name], key=f"gate_parallelism.{name}")
+
     gate_parallelism = GateParallelismConfig(
+        total_workers=budget("total_workers"),
+        memory_mb=budget("memory_mb"),
         max_workers=_positive_int(
             gate_parallelism_data.get("max_workers", 1),
             key="gate_parallelism.max_workers",
@@ -943,6 +967,12 @@ def load_config(
                     f"gates[{index}].needs references {dependency!r}, which must be "
                     "the built-in diff-check or an earlier configured gate"
                 )
+        if gate_parallelism.total_workers and gate.workers > gate_parallelism.total_workers:
+            raise ConfigError(f"gates[{index}].workers exceeds gate_parallelism.total_workers")
+        if gate_parallelism.memory_mb and not 0 < gate.memory_mb <= gate_parallelism.memory_mb:
+            raise ConfigError(f"gates[{index}].memory_mb must fit gate_parallelism.memory_mb")
+        if gate.memory_mb and not gate_parallelism.memory_mb:
+            raise ConfigError(f"gates[{index}].memory_mb requires gate_parallelism.memory_mb")
         if gate.workers > gate_parallelism.max_workers:
             raise ConfigError(f"gates[{index}].workers exceeds gate_parallelism.max_workers")
         configured_names.add(gate.name)

@@ -37,6 +37,10 @@ def gate_policy_sha(config: MergetrainConfig) -> str:
             "integration_ref": config.git.integration_ref,
             "default_command_timeout_seconds": config.queue.command_timeout_seconds,
             "gate_parallelism": {
+                **{k: v for k, v in (
+                    ("total_workers", config.gate_parallelism.total_workers),
+                    ("memory_mb", config.gate_parallelism.memory_mb),
+                ) if v},
                 "max_workers": config.gate_parallelism.max_workers,
                 "timeout_seconds": config.gate_parallelism.timeout_seconds,
             },
@@ -56,6 +60,7 @@ def gate_policy_sha(config: MergetrainConfig) -> str:
                     **({"cache_inputs": list(gate.cache_inputs)} if gate.cache_inputs else {}),
                     "parallel_group": gate.parallel_group,
                     "needs": list(gate.needs),
+                    **({"memory_mb": gate.memory_mb} if gate.memory_mb else {}),
                     "workers": gate.workers,
                     "timeout_seconds": gate.timeout_seconds,
                 }

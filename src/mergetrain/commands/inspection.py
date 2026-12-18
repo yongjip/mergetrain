@@ -36,6 +36,7 @@ from ..git_ops import (
 )
 from ..models import Job
 from ..observability import (
+    active_estimate,
     event_record,
     heartbeat_record,
     history_payload,
@@ -267,6 +268,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     validated_trains: list[dict[str, Any]] = []
     count_data = dict.fromkeys(COUNT_KEYS, 0)
     recent_jobs: list[Job] = []
+    estimate = None
     decision_jobs: list[Job] = []
     head = None
     if config.state.db.is_file():
@@ -278,6 +280,10 @@ def cmd_status(args: argparse.Namespace) -> int:
                 count_data = counts(conn)
                 recent_jobs = list_jobs(conn, limit=args.limit)
                 decision_jobs = list_attention_jobs(conn)
+                if count_data.get("in_progress"):
+                    active = list_jobs_fifo(conn, status="in_progress")
+                    if active:
+                        estimate = active_estimate(list_run_events(conn, limit=200), active[0].claim_token)
                 head = ordered_head(conn) if config.queue.processing == "ordered" else None
             validated_trains = _validated_trains_with_integration_state(
                 config,
@@ -338,6 +344,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         "attention_jobs": [_job_summary(job, stranded=stranded) for job in attention_jobs],
         "recent_jobs": [_job_summary(job, stranded=stranded) for job in recent_jobs],
     }
+    if estimate and not stranded:
+        payload["active_run_estimate"] = estimate
     if args.diagnose:
         payload["diagnostics"] = _diagnostics(
             config,
@@ -350,6 +358,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     else:
         print(f"health: {payload['health']}")
         print(f"{payload['state'].upper()}: {payload['summary']}")
+        if estimate and not stranded:
+            remaining = estimate["remaining_seconds"]
+            timing = f"about {remaining}s left" if remaining is not None else "past median"
+            print(f"current {estimate['mode']}: {timing} ({estimate['samples']} recent runs)")
+            longest = estimate["longest_active_gate"]
+            if longest:
+                print(f"longest active gate: {longest['name']} ({longest['elapsed_seconds']}s)")
         action = payload["next_action"]
         if action["command"]:
             print(f"next: {action['command']}")
@@ -681,8 +696,10 @@ def cmd_stats(args: argparse.Namespace) -> int:
             f"tracking since={recovery['tracking_started_at']}"
         )
         for gate in payload["gates"]:
+            rate = gate["reuse_rate"]
+            reuse = f"{rate:.1%}" if rate is not None else "n/a"
             print(
-                f"gate {gate['name']}: runs={gate['runs']} "
+                f"gate {gate['name']}: runs={gate['runs']} reuse={reuse} "
                 f"median={gate['median_seconds']}s p95={gate['p95_seconds']}s"
             )
         latency = payload["latency"]

@@ -992,6 +992,7 @@
           "median_seconds": null,
           "name": null,
           "p95_seconds": null,
+          "reuse_rate": null,
           "runs": null,
           "state_counts": {
             "success": null

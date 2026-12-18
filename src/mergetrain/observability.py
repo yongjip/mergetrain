@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import ceil
 from statistics import mean, median
 from typing import Any
@@ -17,6 +17,7 @@ from .evidence import (
     history_groups,
     history_status,
     product_evidence,
+    run_attempts,
     run_mode,
     runs_by_claim,
 )
@@ -91,6 +92,47 @@ def _timing_summary(values: Sequence[float]) -> dict[str, Any]:
         "samples": len(values),
         "median_seconds": round(median(values), 3) if values else None,
         "p95_seconds": _percentile(values, 0.95),
+    }
+
+
+def active_estimate(events: Sequence[RunEvent], token: str) -> dict[str, Any] | None:
+    """Predict only the active attempt, using recent successful runs of its mode."""
+    grouped = runs_by_claim(events)
+    current = grouped.get(token)
+    if not current or current[0].phase != "claiming" or current[0].state != "active":
+        return None
+    mode = run_mode(current)
+    samples = []
+    for attempt in run_attempts(events):
+        if attempt.mode != mode or attempt.outcome != "succeeded" or attempt.claim_token == token:
+            continue
+        run = grouped[attempt.claim_token]
+        if run[0].phase != "claiming" or run[0].state != "active":
+            continue
+        duration = elapsed_seconds(run[0].created_at, run[-1].created_at)
+        if duration is not None and duration > 0:
+            samples.append(duration)
+    now = utc_now()
+    started = _timestamp(current[0].created_at)
+    elapsed = elapsed_seconds(current[0].created_at, now)
+    if len(samples) < 3 or elapsed is None or started is None:
+        return None
+    typical = median(samples[-CURRENT_RUN_LIMIT:])
+    expected = started + timedelta(seconds=ceil(typical))
+    active = [
+        {"name": gate["name"], "elapsed_seconds": seconds}
+        for gate in _gate_runs(current)
+        if gate["state"] == "incomplete"
+        and (seconds := elapsed_seconds(gate["started_at"], now)) is not None
+    ]
+    return {
+        "mode": mode,
+        "samples": min(len(samples), CURRENT_RUN_LIMIT),
+        "median_seconds": typical,
+        "elapsed_seconds": elapsed,
+        "remaining_seconds": ceil(typical - elapsed) if elapsed < typical else None,
+        "estimated_finish_at": expected.isoformat().replace("+00:00", "Z") if elapsed < typical else None,
+        "longest_active_gate": max(active, key=lambda item: item["elapsed_seconds"], default=None),
     }
 
 
@@ -432,11 +474,13 @@ def _gate_summary(gate_runs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             if run["duration_seconds"] is not None
         ]
         states = Counter(str(run["state"]) for run in runs)
+        successful = states["success"] + states["reused"]
         summary.append(
             {
                 "name": name,
                 "runs": len(runs),
                 "timed_runs": len(elapsed),
+                "reuse_rate": round(states["reused"] / successful, 4) if successful else None,
                 "state_counts": dict(sorted(states.items())),
                 "median_seconds": round(median(elapsed), 3) if elapsed else None,
                 "p95_seconds": _percentile(elapsed, 0.95),

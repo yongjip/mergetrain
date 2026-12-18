@@ -148,6 +148,21 @@ Select exactly one target for `cancel` or `dismiss`. For example,
 exactly one non-terminal job. The usual state checks and train cancellation
 rules still apply. `dismiss --all` cannot be combined with another target.
 
+### Timing and reuse
+
+During an active run, `status` reports estimated seconds left when there are
+at least three recent successful runs of the same mode (validate or deploy).
+`status --json` includes `active_run_estimate` with the sample count, median,
+elapsed and remaining seconds, the estimated UTC finish time and the longest
+active gate. It uses up to 20 runs from the last 200 events.
+Past the median, `remaining_seconds` is null. This estimate covers the current
+attempt only. It excludes later submissions and human approval waits.
+
+`stats` reports the reuse rate by gate. In JSON, `gates[].reuse_rate` is the
+fraction of successful gate observations marked reused, or null without
+samples. It includes whole-train reuse. Checks in private speculative logs
+are outside this measure.
+
 ## Removed interfaces
 
 mergetrain deliberately rejects removed spellings with

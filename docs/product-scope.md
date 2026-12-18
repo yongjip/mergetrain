@@ -1021,7 +1021,7 @@ shared linked-worktree queues still work.
 A mobile icon waited over 46 minutes behind a failed three-job batch. Gate
 parallelism inside a single worktree cannot check the next submission during
 that wait. The advanced, default-off `queue.lookahead` boolean allows the
-single-repository auto daemon one speculative successor for ordered queues
+single-repository auto daemon one speculative successor by default for ordered queues
 with exact reuse. It changes approval identity only when enabled. Its cost
 is a second worktree and gate budget. No new command, state, database record
 type, MCP tool or generated configuration section is required. Reconsider
@@ -1038,3 +1038,18 @@ The feature adds no command, database migration, service or approval path.
 Success means two distinct landings run a matching check once and run a
 changed check twice. Retire this option if input maintenance outweighs the
 measured savings. Existing configurations keep their approval identity.
+
+## Shared capacity and timing
+
+A 33-minute check can occupy one of two slots while subsequent independent
+checks wait. Raising concurrency also multiplies per-worktree worker costs.
+The existing ordered daemon accepts an optional slot count and shared CPU
+and memory estimates for gate admission. Defaults preserve the two-slot
+execution policy and approval identity. A three-job barrier test must show
+overlap and exact ordered landings. Remove these options if the extra
+parallelism cannot improve measured throughput within the shared budget.
+
+The existing status and stats views use retained events to answer how long
+a run may take and which checks are reused. No new command, daemon,
+database migration or telemetry service is needed. Keep unknown durations
+explicit when the history is incomplete.

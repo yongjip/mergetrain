@@ -1,4 +1,4 @@
-"""One speculative successor for the ordered auto daemon. Never claims or pushes."""
+"""Bounded speculative successors for the ordered auto daemon. Never claims or pushes."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO
 
+from .budget import GateBudget
 from .candidate import validate_candidate
 from .config import GitConfig, MergetrainConfig
 from .errors import CancellationRequested, MergeBlocked
@@ -45,6 +46,7 @@ def _validate(
     path: Path,
     assembled: Future[str],
     cache: GateCache,
+    budget: GateBudget,
 ) -> Job:
     def pulse() -> None:
         if stop.is_set():
@@ -53,7 +55,7 @@ def _validate(
     pinned = _PredictedBase(
         config.git.remote, config.git.integration_branch, config.git.push_refs, base
     )
-    gates = GateRunner(replace(config, git=pinned))
+    gates = GateRunner(replace(config, git=pinned), budget)
     trees = WorktreeManager(config, gates)
     tree = trees.process_worktree_path()
     with path.open("x", encoding="utf-8") as log:
@@ -69,8 +71,15 @@ def _validate(
                 raise MergeBlocked("dirty lookahead merge")
             assembled.set_result(sha)
             oldest = validate_candidate(
-                config, gates, worktree=tree, head=sha, base=base, log=log,
-                pulse=pulse, cache=cache, policy=job.approval_execution_policy_sha,
+                config,
+                gates,
+                worktree=tree,
+                head=sha,
+                base=base,
+                log=log,
+                pulse=pulse,
+                cache=cache,
+                policy=job.approval_execution_policy_sha,
                 destination=job.approval_destination_sha,
             )
             train = uuid.uuid4().hex
@@ -102,66 +111,76 @@ def _validate(
             trees.cleanup(tree, log=log, keep_worktree=False)
 
 
+@dataclass(slots=True)
+class _Slot:
+    job: Job
+    base: str
+    stop: threading.Event
+    path: Path
+    assembled: Future[str]
+    future: Future[Job]
+
+    def matches(self, job: Job, base: str) -> bool:
+        return (
+            self.base == base
+            and self.job.id == job.id
+            and self.job.branch == job.branch
+            and self.job.head_sha == job.head_sha
+            and self.job.approval_destination_sha == job.approval_destination_sha
+            and self.job.approval_execution_policy_sha == job.approval_execution_policy_sha
+        )
+
+
 class Lookahead:
-    """Keep evidence in memory only. Restarting loses an optimization, never queue state."""
+    """Only the daemon thread mutates slots. Each base is its predecessor's exact HEAD."""
 
     def __init__(self) -> None:
         self.cache = GateCache()
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lookahead")
-        self.future: Future[Job] | None = None
-        self.stop = threading.Event()
-        self.key: tuple[object, ...] = ()
-        self.path = Path()
-        self.assembled: Future[str] = Future()
+        self.budget = GateBudget()
+        self.pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="lookahead")
+        self.slots: list[_Slot] = []
 
-    @staticmethod
-    def _key(job: Job, base: str) -> tuple[object, ...]:
-        return (
-            job.id,
-            job.branch,
-            job.head_sha,
-            job.approval_destination_sha,
-            job.approval_execution_policy_sha,
-            base,
-        )
-
-    def discard(self) -> None:
-        self.stop.set()
-        if self.future:
-            self.future.cancel()
-        self.future = None
+    def discard(self, start: int = 0) -> None:
+        for slot in self.slots[start:]:
+            slot.stop.set()
+            slot.future.cancel()
+        del self.slots[start:]
 
     def close(self) -> None:
         self.discard()
         self.pool.shutdown(wait=True)
 
     def schedule(
-        self, config: MergetrainConfig, head: Job, following: Job | None, base: str, log: IO[str]
+        self, config: MergetrainConfig, head: Job, following: list[Job], base: str, log: IO[str]
     ) -> None:
-        if (
-            not following
-            or following.status != "queued"
-            or not following.head_sha
-            or not following.auto_deploy
-            or following.cancel_requested_at
-            or following.approval_execution_policy_sha != head.approval_execution_policy_sha
-            or following.approval_destination_sha != head.approval_destination_sha
-        ):
-            self.discard()
-            return
-        key = self._key(following, base)
-        if self.future and self.key == key:
-            return
-        self.discard()
-        self.stop = threading.Event()
-        self.key = key
-        self.path = config.state.logs / f"lookahead-{following.id}-{uuid.uuid4().hex}.log"
-        log.write(f"Validating ordered successor {following.id} on {base}: {self.path.name}\n")
-        log.flush()
-        self.assembled = Future()
-        self.future = self.pool.submit(
-            _validate, config, following, base, self.stop, self.path, self.assembled, self.cache
-        )
+        keep = 0
+        for index, job in enumerate(following[: config.queue.validation_slots - 1]):
+            if (
+                job.status != "queued"
+                or not job.head_sha
+                or not job.auto_deploy
+                or job.cancel_requested_at
+                or job.approval_execution_policy_sha != head.approval_execution_policy_sha
+                or job.approval_destination_sha != head.approval_destination_sha
+            ):
+                break
+            if index >= len(self.slots) or not self.slots[index].matches(job, base):
+                self.discard(index)
+                stop = threading.Event()
+                path = config.state.logs / f"lookahead-{job.id}-{uuid.uuid4().hex}.log"
+                log.write(f"Validating ordered successor {job.id} on {base}: {path.name}\n")
+                log.flush()
+                assembled: Future[str] = Future()
+                future = self.pool.submit(
+                    _validate, config, job, base, stop, path, assembled, self.cache, self.budget
+                )
+                self.slots.append(_Slot(job, base, stop, path, assembled, future))
+            slot = self.slots[index]
+            keep += 1
+            if not slot.assembled.done() or (slot.future.done() and slot.future.exception()):
+                break
+            base = slot.assembled.result()
+        self.discard(keep)
 
     def take(
         self,
@@ -171,25 +190,20 @@ class Lookahead:
         log: IO[str],
         offer: Callable[[str], None],
     ) -> Job | None:
-        future = self.future
-        if not future or self.key != self._key(job, base):
+        if not self.slots or not self.slots[0].matches(job, base):
             self.discard()
             return None
-        # Once the successor becomes the claimed head, its worker can still be
-        # busy. Free the speculative slot for the following position.
-        self.future = None
-        stop, assembled = self.stop, self.assembled
-        self.stop = threading.Event()
+        slot = self.slots.pop(0)
         try:
-            log.write(f"Checking lookahead for job {job.id}: {self.path.name}\n")
-            while not wait([future], timeout=1).done:
+            log.write(f"Checking lookahead for job {job.id}: {slot.path.name}\n")
+            while not wait([slot.future], timeout=1).done:
                 pulse()
-                if assembled.done():
-                    offer(assembled.result())
-            if future.exception() is not None:
+                if slot.assembled.done():
+                    offer(slot.assembled.result())
+            if slot.future.exception() is not None:
                 log.write("Lookahead was inconclusive. Running normal validation.\n")
                 self.discard()
                 return None
-            return future.result()
+            return slot.future.result()
         finally:
-            stop.set()
+            slot.stop.set()
