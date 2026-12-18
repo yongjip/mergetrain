@@ -1,24 +1,27 @@
 # Changelog
 
-## Unreleased
+## 3.8.0 - 2026-12-18
 
-- Configure 2–8 ordered validation slots and optional shared gate worker and
-  memory budgets. The two-slot default preserves existing approvals.
-- Status can report an active run estimate. Stats reports per-gate reuse rates.
-  The optional JSON fields `active_run_estimate` and `reuse_rate` are additive.
+### Upgrade notes
 
-- Ordered lookahead can share successful, deterministic checks across stacked
-  submissions. Opt in per gate with `cache_inputs` and environment fingerprints.
-  Upgrade both CLI and daemon before changing the policy on an idle queue.
+- Machine contract **5**, config schema **2** and queue schema **16** remain
+  compatible. No database migration is needed. Batch processing stays the default.
+- Finish pending work before changing execution policy. Upgrade the CLI,
+  restart daemons at an idle boundary and refresh plugin and MCP sessions.
+  Enable ordered lookahead only after all clients run 3.8.0.
+- Use exactly one target for `cancel` and `dismiss`. Positional IDs still work.
+  Combining `dismiss --all` with another target now fails before any mutation.
 
-- Use `cancel --branch NAME` or `dismiss --branch NAME` to select one active
-  job. Both commands accept `--job ID` and the existing positional ID.
-  Conflicting targets, including a target with `dismiss --all`, now fail
-  before any queue changes.
-- The continuous auto daemon can check the next ordered submission while
-  current checks run. Opt in with `queue.lookahead: true` and validated
-  reuse. Upgrade both CLI and daemon before enabling it on a drained queue.
-  Push order and the default batch policy are unchanged.
+### Changes
+
+- Validate ordered submissions in parallel and push in queue order. Configure
+  2–8 validation slots and optional shared worker and memory budgets.
+- Share deterministic checks across stacked submissions with explicit
+  `cache_inputs` and environment fingerprints. Keep mandatory deploy checks.
+- See the longest active gate and estimated completion time in `status`, and
+  gate reuse rates in `stats`. JSON adds `active_run_estimate` and `reuse_rate`.
+- Select a single recovery target with `--branch NAME` or `--job ID`, including
+  numeric branch names.
 
 ## 3.7.1 - 2026-10-27
 

@@ -93,6 +93,17 @@ responses, including refusal of unknown safety actions and unsupported
 contracts. Use fixtures or disposable repositories for checks that would
 otherwise validate or deploy live work.
 
+## Ordered validation in 3.8.0
+
+The default batch policy, original approvals and existing queue schema remain
+compatible. Finish active and approved work before changing queue policy.
+Upgrade the submitting CLI, plugins and MCP pins to 3.8.0, restart the runner
+when idle and check its actual executable. Start new MCP sessions. Follow
+[the ordered configuration guide](config.md#overlap-ordered-submissions)
+before enabling parallel validation. Keep base-dependent checks uncached.
+A policy change requires fresh approvals. Use a single selector for each
+cancel or dismiss command, including when passing `--all`.
+
 ## Maintenance update in 3.7.1
 
 Upgrading from 3.7.0 preserves machine contract 5, config schema 2, queue
