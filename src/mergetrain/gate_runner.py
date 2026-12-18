@@ -23,6 +23,7 @@ from .command_runner import (
 )
 from .config import GateConfig, MergetrainConfig, effective_gates
 from .errors import CancellationRequested, CommandFailed, MergetrainError
+from .gate_cache import GateEvidence
 from .path_gates import any_path_matches, parse_name_status_z
 from .reuse import environment_sha
 
@@ -33,6 +34,7 @@ GateProgress = Callable[[str, str, int, int, str], None]
 class _GateOutcome:
     output: str
     error: BaseException | None = None
+    reused_at: str = ""
 
 
 def gate_dependencies(gates: Sequence[GateConfig]) -> dict[str, tuple[str, ...]]:
@@ -96,6 +98,7 @@ class GateRunner:
         pulse: Pulse | None,
         on_gate: GateProgress | None,
         initial_states: dict[str, tuple[str, str]],
+        evidence: GateEvidence | None = None,
     ) -> None:
         """Run configured gates in deterministic, resource-bounded waves."""
 
@@ -166,6 +169,10 @@ class GateRunner:
             ) -> _GateOutcome:
                 gate_log = io.StringIO()
                 try:
+                    if evidence:
+                        stamp = evidence.lookup(gate.name, batch_cancel)
+                        if stamp:
+                            return _GateOutcome(f"\n## reused gate: {gate.name} ({stamp})\n", reused_at=stamp)
                     self.run_gate(
                         gate,
                         worktree=worktree,
@@ -227,14 +234,17 @@ class GateRunner:
 
             for gate in selected:
                 error = outcomes[gate.name].error
+                stamp = outcomes[gate.name].reused_at
                 if error is None and monitor_error is None:
-                    terminal_state = "success"
+                    terminal_state = "reused" if stamp else "success"
+                    if evidence and stamp:
+                        evidence.hits.append(stamp)
                 elif error is None or isinstance(error, CancellationRequested):
                     terminal_state = "canceled"
                 else:
                     terminal_state = "failure"
                 if on_gate:
-                    failure_detail = "canceled"
+                    failure_detail = stamp or "canceled"
                     if isinstance(error, CommandFailed):
                         failure_detail = f"exit_code={error.returncode}"
                     elif error is not None:
@@ -357,6 +367,7 @@ class GateRunner:
         on_gate: GateProgress | None = None,
         base_ref: str = "",
         head_ref: str = "HEAD",
+        evidence: GateEvidence | None = None,
     ) -> None:
         total = 1 + len(self.gates)
         diff_command = [
@@ -385,6 +396,7 @@ class GateRunner:
             pulse=pulse,
             on_gate=on_gate,
             initial_states=initial_states,
+            evidence=evidence,
         )
 
     def check_verify_hooks(self, *, worktree: Path) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -238,21 +239,22 @@ class WorktreeManager:
                 log=log,
                 pulse=pulse,
             )
-        run_command(
-            [
-                "git",
-                "worktree",
-                "add",
-                "--detach",
-                str(worktree),
-                self.config.git.integration_tracking_ref,
-            ],
-            cwd=self.repo,
-            log=log,
-            pulse=pulse,
-            **command_limits(self.config),
-        )
+        self.add_detached(worktree, self.config.git.integration_tracking_ref, log, pulse)
         return False
+
+    def add_detached(self, worktree: Path, base: str, log: IO[str], pulse: Pulse | None) -> None:
+        run_command(
+            ["git", "worktree", "add", "--detach", str(worktree), base],
+            cwd=self.repo, log=log, pulse=pulse, **command_limits(self.config),
+        )
+
+    def merge(
+        self, worktree: Path, sha: str, log: IO[str], pulse: Pulse | None
+    ) -> subprocess.CompletedProcess[str]:
+        return run_command(
+            ["git", "merge", "--no-edit", sha],
+            cwd=worktree, log=log, pulse=pulse, check=False, **command_limits(self.config),
+        )
 
     def integration_moved_to_contain(
         self,

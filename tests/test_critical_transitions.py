@@ -23,7 +23,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_git_runner import git, make_demo_repo
 
-from mergetrain import git_runner as git_runner_module
 from mergetrain import recovery as recovery_module
 from mergetrain.config import load_config
 from mergetrain.errors import MergetrainError, QueueBusy, QueueError
@@ -35,6 +34,7 @@ from mergetrain.persistence.jobs import cancel_job, enqueue_job, get_job
 from mergetrain.persistence.leases import acquire_runner_lock, get_lock, refresh_runner_lock
 from mergetrain.persistence.transactions import utc_now
 from mergetrain.recovery import force_unlock
+from mergetrain.worktree_manager import WorktreeManager
 
 DEAD_OWNER = "ghost:999999"
 # A heartbeat that a sleep long past the lease left behind.
@@ -512,28 +512,19 @@ class ValidatedReassemblyEvidenceTests(unittest.TestCase):
             try:
                 validated = self._validate(repo, config, conn)
                 remote_main = git(root / "remote.git", "rev-parse", "main")
-                real_run_command = git_runner_module.run_command
+                merge = WorktreeManager.merge
 
-                def dirty_after_merge(command, **kwargs):  # type: ignore[no-untyped-def]
+                def dirty_after_merge(manager, worktree, *args, **kwargs):
                     nonlocal dirtied
-                    completed = real_run_command(command, **kwargs)
-                    if (
-                        not dirtied
-                        and list(command[:3]) == ["git", "merge", "--no-edit"]
-                        and completed.returncode == 0
-                    ):
-                        Path(kwargs["cwd"], "unexpected-gate-input.txt").write_text(
-                            "dirty\n",
-                            encoding="utf-8",
+                    completed = merge(manager, worktree, *args, **kwargs)
+                    if not dirtied and completed.returncode == 0:
+                        (worktree / "unexpected-gate-input.txt").write_text(
+                            "dirty\n", encoding="utf-8"
                         )
                         dirtied = True
                     return completed
 
-                with patch.object(
-                    git_runner_module,
-                    "run_command",
-                    side_effect=dirty_after_merge,
-                ):
+                with patch.object(WorktreeManager, "merge", dirty_after_merge):
                     result = GitRunner(config).process_batch(
                         conn,
                         [validated],

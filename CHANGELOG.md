@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Ordered lookahead can share successful, deterministic checks across stacked
+  submissions. Opt in per gate with `cache_inputs` and environment fingerprints.
+  Upgrade both CLI and daemon before changing the policy on an idle queue.
+
 - Use `cancel --branch NAME` or `dismiss --branch NAME` to select one active
   job. Both commands accept `--job ID` and the existing positional ID.
   Conflicting targets, including a target with `dismiss --all`, now fail

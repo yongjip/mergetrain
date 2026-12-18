@@ -21,6 +21,7 @@ from .atomic_push import (
 from .atomic_push import (
     post_push_verify_status as _post_push_verify_status,
 )
+from .candidate import validate_candidate
 from .command_runner import command_limits, run_command
 from .config import MergetrainConfig, load_config
 from .deploy_plan import deploy_execution_policy_sha, deploy_plan_sha
@@ -667,14 +668,7 @@ class GitRunner:
             )
             run_command(["git", "clean", "-fdx"], cwd=probe_worktree, log=log, check=False)
             for job in members:
-                merge = run_command(
-                    ["git", "merge", "--no-edit", merge_shas[job.id]],
-                    cwd=probe_worktree,
-                    log=log,
-                    check=False,
-                    pulse=pulse,
-                    **command_limits(self.config),
-                )
+                merge = self._worktrees.merge(probe_worktree, merge_shas[job.id], log, pulse)
                 if merge.returncode != 0:
                     run_command(
                         ["git", "merge", "--abort"],
@@ -1169,13 +1163,8 @@ class GitRunner:
                     )
                     continue
             pre_merge_head = git_output(["rev-parse", "HEAD"], cwd=run.worktree)
-            merge = run_command(
-                ["git", "merge", "--no-edit", run.merge_shas[job.id]],
-                cwd=run.worktree,
-                log=run.log,
-                check=False,
-                pulse=run.pulse,
-                **command_limits(self.config),
+            merge = self._worktrees.merge(
+                run.worktree, run.merge_shas[job.id], run.log, run.pulse
             )
             if merge.returncode != 0:
                 note = (
@@ -1354,25 +1343,18 @@ class GitRunner:
         )
         if self._lookahead:
             pulse()
-        if run.reused_validation_sha:
-            self._gates.run_reused_gates(
-                worktree=run.worktree,
-                validation_sha=run.reused_validation_sha,
-                base_ref=run.integration_base_sha,
-                log=run.log,
-                pulse=pulse,
-                on_gate=gate_progress,
-            )
-        else:
-            self._gates.run_gates(
-                worktree=run.worktree,
-                log=run.log,
-                pulse=pulse,
-                on_gate=gate_progress,
-                base_ref=run.integration_base_sha,
-                head_ref=run.deploy_sha,
-            )
-        self._pushes.assert_tree_unchanged(run.worktree, run.deploy_sha)
+        ahead = self._lookahead if (
+            run.deploy and len(run.jobs) == 1 and run.jobs[0].auto_deploy
+            and not run.deploying_validated and not run.reuse_fallback_reason
+        ) else None
+        validate_candidate(
+            self.config, self._gates, worktree=run.worktree, head=run.deploy_sha,
+            base=run.integration_base_sha, log=run.log, pulse=pulse, on_gate=gate_progress,
+            restored=bool(run.reused_validation_sha),
+            cache=ahead.cache if ahead else None,
+            policy=run.jobs[0].approval_execution_policy_sha if ahead else "",
+            destination=run.jobs[0].approval_destination_sha if ahead else "",
+        )
         run.emit(
             phase="gating",
             state="success",

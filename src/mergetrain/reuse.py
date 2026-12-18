@@ -53,6 +53,7 @@ def gate_policy_sha(config: MergetrainConfig) -> str:
                     "run": gate.run,
                     "always_rerun_on_deploy": gate.always_rerun_on_deploy,
                     "paths": list(gate.paths),
+                    **({"cache_inputs": list(gate.cache_inputs)} if gate.cache_inputs else {}),
                     "parallel_group": gate.parallel_group,
                     "needs": list(gate.needs),
                     "workers": gate.workers,

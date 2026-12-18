@@ -323,6 +323,43 @@ Finish outstanding approvals and resolve earlier failures before changing
 policy. Upgrade the submitting CLI and daemon together. Older versions may
 ignore the setting and cannot share approval hashes with enabled runners.
 
+### Share a gate across ordered submissions
+
+Use `cache_inputs` only for a deterministic, read-only check whose complete
+inputs you can enumerate. For example, if the schema linter reads only the
+listed files and the fingerprinted interpreter, these inputs allow reuse
+across two commits that differ only in the UI.
+
+```yaml
+gates:
+  - name: schema-lint
+    run: python scripts/check_schema.py schemas
+    cache_inputs: [schemas, scripts/check_schema.py]
+```
+
+List literal tracked files and directories relative to the repository root.
+Use `["."]` for the entire tracked tree. Include scripts, lockfiles, test
+data, and all transitive dependencies. Glob patterns are unsupported.
+Missing inputs force a run. The separate `paths` setting still selects
+which checks apply to the diff. A skipped check supplies no evidence.
+
+Leave the option out for checks that read Git history, compare with the
+base, use external services or mutable files, follow links outside the
+declared inputs, or generate artifacts for other gates. An incomplete list
+can incorrectly skip a required check. Built-in diff checks and mandatory
+deployment checks cannot opt in.
+
+The continuous ordered auto daemon requires lookahead and a nonempty
+`deploy.reuse.fingerprints` list. Fingerprint every relevant external
+tool and environment setting. The daemon matches the destination, approval
+policy, environment, gate name and Git input objects. A concurrent match
+waits for the earlier validation plan to pass. Failure or cancellation
+provides no reusable result. Each job retains its own queue position,
+approval, merge, and deployment checks. The daemon keeps up to 128 completed
+entries in memory and drops them on restart. Hits retain the original age
+under `deploy.reuse.max_age_minutes`. Changing inputs changes the approval
+policy. Drain the queue and upgrade all clients before enabling the option.
+
 ## `notify`
 
 ```yaml

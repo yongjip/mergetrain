@@ -33,7 +33,7 @@ NOTIFY_TRANSITIONS = ("landed", "blocked", "needs_reconcile", "daemon_paused")
 BUILTIN_DIFF_CHECK_NAME = "diff-check"
 BUILTIN_DIFF_CHECK_TEMPLATE = "git diff --check ${integration_ref}..HEAD"
 # How a gate runs within the plan; verify hooks and fingerprints have none.
-_GATE_EXECUTION_FIELDS = ("parallel_group", "needs", "workers", "timeout_seconds")
+_GATE_EXECUTION_FIELDS = ("parallel_group", "needs", "workers", "timeout_seconds", "cache_inputs")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +116,7 @@ class GateConfig:
     needs: tuple[str, ...] = ()
     workers: int = 1
     timeout_seconds: int | None = None
+    cache_inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +189,10 @@ class MergetrainConfig:
                 gate["paths"] = list(paths)
             else:
                 gate.pop("paths", None)
+            if gate.get("cache_inputs"):
+                gate["cache_inputs"] = list(gate["cache_inputs"])
+            else:
+                gate.pop("cache_inputs", None)
             needs = gate.get("needs", ())
             if needs:
                 gate["needs"] = list(needs)
@@ -505,12 +510,36 @@ def _as_gate_list(
             raw_timeout = item.get("timeout_seconds")
             if raw_timeout is not None:
                 timeout_seconds = _positive_int(raw_timeout, key=f"{key}[{index}].timeout_seconds")
+        inputs = item.get("cache_inputs", [])
+        if "cache_inputs" in item:
+            label = f"{key}[{index}].cache_inputs"
+            if (
+                always_rerun
+                or name == BUILTIN_DIFF_CHECK_NAME
+                or "${integration_ref}" in run
+                or "MERGETRAIN_INTEGRATION_REF" in run
+            ):
+                raise ConfigError(f"{label} cannot cache a mandatory or base-dependent check")
+            if not isinstance(inputs, list) or not inputs:
+                raise ConfigError(f"{label} must be a non-empty list")
+            for entry in inputs:
+                if entry == ".":
+                    continue
+                if not isinstance(entry, str) or any(c in entry for c in "*?[]\n\r"):
+                    raise ConfigError(f"{label} requires literal paths")
+                try:
+                    validate_gate_path_pattern(entry)
+                except ValueError as exc:
+                    raise ConfigError(f"{label} {exc}") from exc
+            if len(set(inputs)) != len(inputs) or ("." in inputs and len(inputs) > 1):
+                raise ConfigError(f"{label} requires unique paths or '.' alone")
         gates.append(
             GateConfig(
                 name=name,
                 run=run,
                 always_rerun_on_deploy=always_rerun,
                 paths=paths,
+                cache_inputs=tuple(inputs),
                 parallel_group=parallel_group,
                 needs=needs,
                 workers=workers,
@@ -891,6 +920,8 @@ def load_config(
         allow_paths=True,
         allow_parallel=True,
     )
+    if any(g.cache_inputs for g in gates) and not (queue.lookahead and fingerprints):
+        raise ConfigError("cache_inputs requires queue.lookahead and deploy.reuse.fingerprints")
     gate_names = [gate.name for gate in (*gates, *deploy.verify, *deploy.reuse.fingerprints)]
     if len(set(gate_names)) != len(gate_names):
         raise ConfigError("gate, deploy.verify, and deploy.reuse.fingerprint names must be unique")

@@ -1026,3 +1026,15 @@ with exact reuse. It changes approval identity only when enabled. Its cost
 is a second worktree and gate budget. No new command, state, database record
 type, MCP tool or generated configuration section is required. Reconsider
 the option if overlap cannot reduce serial gate time in real repositories.
+
+## Reuse of checks across stacked commits
+
+One three-job batch spent 33 minutes of its 36-minute run on a single check.
+An ordered successor can change unrelated files and still repeat that work.
+The optional gate field `cache_inputs` extends lookahead to share pure checks
+whose complete inputs are unchanged. It costs Git object lookups, environment
+probes and an in-memory cache. The operator must maintain complete input lists.
+The feature adds no command, database migration, service or approval path.
+Success means two distinct landings run a matching check once and run a
+changed check twice. Retire this option if input maintenance outweighs the
+measured savings. Existing configurations keep their approval identity.

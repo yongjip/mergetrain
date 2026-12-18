@@ -10,9 +10,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO
 
-from .command_runner import command_limits, run_command
+from .candidate import validate_candidate
 from .config import GitConfig, MergetrainConfig
 from .errors import CancellationRequested, MergeBlocked
+from .gate_cache import GateCache
 from .gate_runner import GateRunner
 from .git_ops import git_rev_parse, git_worktree_clean
 from .models import Job
@@ -43,6 +44,7 @@ def _validate(
     stop: threading.Event,
     path: Path,
     assembled: Future[str],
+    cache: GateCache,
 ) -> Job:
     def pulse() -> None:
         if stop.is_set():
@@ -59,25 +61,18 @@ def _validate(
             pulse()
             if git_rev_parse(config.repo, f"refs/heads/{job.branch}") != job.head_sha:
                 raise MergeBlocked("lookahead branch moved")
-            run_command(
-                ["git", "worktree", "add", "--detach", str(tree), base],
-                cwd=config.repo,
-                log=log,
-                pulse=pulse,
-                **command_limits(config),
-            )
-            run_command(
-                ["git", "merge", "--no-edit", job.head_sha],
-                cwd=tree,
-                log=log,
-                pulse=pulse,
-                **command_limits(config),
-            )
+            trees.add_detached(tree, base, log, pulse)
+            if trees.merge(tree, job.head_sha, log, pulse).returncode:
+                raise MergeBlocked("lookahead merge failed")
             sha = git_rev_parse(tree, "HEAD")
             if not git_worktree_clean(tree):
                 raise MergeBlocked("dirty lookahead merge")
             assembled.set_result(sha)
-            gates.run_gates(worktree=tree, log=log, pulse=pulse, base_ref=base, head_ref=sha)
+            oldest = validate_candidate(
+                config, gates, worktree=tree, head=sha, base=base, log=log,
+                pulse=pulse, cache=cache, policy=job.approval_execution_policy_sha,
+                destination=job.approval_destination_sha,
+            )
             train = uuid.uuid4().hex
             identity = ValidationReuse(config, gates).identity_fields(
                 jobs=[job],
@@ -93,7 +88,7 @@ def _validate(
             return replace(
                 job,
                 validation_sha=sha,
-                validated_at=utc_now(),
+                validated_at=oldest or utc_now(),
                 validation_base_sha=base,
                 validated_head_sha=job.head_sha,
                 train_id=train,
@@ -111,6 +106,7 @@ class Lookahead:
     """Keep evidence in memory only. Restarting loses an optimization, never queue state."""
 
     def __init__(self) -> None:
+        self.cache = GateCache()
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lookahead")
         self.future: Future[Job] | None = None
         self.stop = threading.Event()
@@ -164,7 +160,7 @@ class Lookahead:
         log.flush()
         self.assembled = Future()
         self.future = self.pool.submit(
-            _validate, config, following, base, self.stop, self.path, self.assembled
+            _validate, config, following, base, self.stop, self.path, self.assembled, self.cache
         )
 
     def take(
