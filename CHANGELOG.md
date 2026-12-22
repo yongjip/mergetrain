@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add optional `path_policies` to check branch-specific `allow` and `deny`
+  patterns before enqueue, retry and supersede (#285). Existing jobs are
+  unaffected. Upgrade all submitting clients before enabling this setting.
+
 ## 3.8.0 - 2026-12-18
 
 ### Upgrade notes

@@ -197,6 +197,26 @@ reuse control, record all of the following in this file:
 Missing evidence means no feature. Implementation possibility and speculative
 future adoption are not evidence.
 
+### Branch path policies (#285)
+
+A game project checks client and server branches with a shell script before
+each merge. Train-wide `gates[].paths` cannot attribute a change to one job.
+An external wrapper must also cover retries, replacements and direct MCP
+submissions and check the same commits that enter the queue.
+
+Classification: one optional top-level config list, `path_policies`. The
+owner selects branch globs and allowed or denied paths. A shared deny rule
+can exclude generated files inside an allowed tree. The generated config
+baseline stays at two sections plus version. No command, flag, MCP input,
+state, approval or recovery action changes.
+
+The control checkout checks pinned commits before queue mutation. Uncertain
+diffs and violations refuse submission. Existing jobs, locks, push and recovery
+are unchanged. Branch selection is advisory for access control. Success means
+the adopter can retire the per-branch script while still rejecting a misplaced
+server edit and accepting a client branch behind main. Reconsider the field
+if adopters still need a separate check for the same paths.
+
 ## Default decisions
 
 Prefer these in order:

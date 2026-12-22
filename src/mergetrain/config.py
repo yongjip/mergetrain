@@ -152,6 +152,13 @@ class DeployConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class PathPolicy:
+    branches: tuple[str, ...]
+    allow: tuple[str, ...]
+    deny: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class MergetrainConfig:
     project: ProjectConfig
     state: StateConfig
@@ -165,6 +172,7 @@ class MergetrainConfig:
     config_exists: bool
     notify: NotifyConfig = NotifyConfig()
     config_version: int = CONFIG_VERSION
+    path_policies: tuple[PathPolicy, ...] = ()
 
     @property
     def validation_worktree_path(self) -> Path:
@@ -178,6 +186,13 @@ class MergetrainConfig:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if self.path_policies:
+            data["path_policies"] = [
+                {key: list(patterns) for key, patterns in asdict(rule).items() if patterns}
+                for rule in self.path_policies
+            ]
+        else:
+            data.pop("path_policies")
         if self.queue.validation_slots == 2:
             data["queue"].pop("validation_slots")
         for key in ("total_workers", "memory_mb"):
@@ -444,6 +459,40 @@ def _as_mapping(data: dict[str, Any], key: str, *, label: str = "") -> dict[str,
     return value
 
 
+def _patterns(value: Any, label: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"{label} must be a non-empty list")
+    patterns: list[str] = []
+    for index, pattern in enumerate(value):
+        if not isinstance(pattern, str):
+            raise ConfigError(f"{label}[{index}] must be a string")
+        try:
+            patterns.append(validate_gate_path_pattern(pattern))
+        except ValueError as exc:
+            raise ConfigError(f"{label}[{index}] {exc}") from exc
+    if len(set(patterns)) != len(patterns):
+        raise ConfigError(f"{label} must not contain duplicates")
+    return tuple(patterns)
+
+
+def _path_policies(value: Any) -> tuple[PathPolicy, ...]:
+    if not isinstance(value, list):
+        raise ConfigError("path_policies must be a list")
+    policies = []
+    for index, rule in enumerate(value):
+        label = f"path_policies[{index}]"
+        if not isinstance(rule, dict) or rule.keys() - {"branches", "allow", "deny"}:
+            raise ConfigError(f"{label} must be a mapping with only branches, allow and deny")
+        if "allow" not in rule and "deny" not in rule:
+            raise ConfigError(f"{label} requires allow or deny")
+        policies.append(PathPolicy(
+            branches=_patterns(rule.get("branches"), f"{label}.branches"),
+            allow=_patterns(rule["allow"], f"{label}.allow") if "allow" in rule else (),
+            deny=_patterns(rule["deny"], f"{label}.deny") if "deny" in rule else (),
+        ))
+    return tuple(policies)
+
+
 def _as_gate_list(
     value: Any,
     *,
@@ -475,19 +524,7 @@ def _as_gate_list(
         if raw_paths is not None:
             if not allow_paths:
                 raise ConfigError(f"{key}[{index}].paths is unsupported")
-            if not isinstance(raw_paths, list) or not raw_paths:
-                raise ConfigError(f"{key}[{index}].paths must be a non-empty list")
-            parsed_paths: list[str] = []
-            for path_index, pattern in enumerate(raw_paths):
-                if not isinstance(pattern, str):
-                    raise ConfigError(f"{key}[{index}].paths[{path_index}] must be a string")
-                try:
-                    parsed_paths.append(validate_gate_path_pattern(pattern))
-                except ValueError as exc:
-                    raise ConfigError(f"{key}[{index}].paths[{path_index}] {exc}") from exc
-            if len(set(parsed_paths)) != len(parsed_paths):
-                raise ConfigError(f"{key}[{index}].paths must not contain duplicates")
-            paths = tuple(parsed_paths)
+            paths = _patterns(raw_paths, f"{key}[{index}].paths")
         parallel_group = ""
         needs: tuple[str, ...] = ()
         workers = 1
@@ -984,6 +1021,7 @@ def load_config(
         queue=queue,
         notify=notify,
         gates=gates,
+        path_policies=_path_policies(data.get("path_policies", [])),
         gate_parallelism=gate_parallelism,
         deploy=deploy,
         repo=repo_path,

@@ -399,6 +399,49 @@ entries in memory and drops them on restart. Hits retain the original age
 under `deploy.reuse.max_age_minutes`. Changing inputs changes the approval
 policy. Drain the queue and upgrade all clients before enabling the option.
 
+## `path_policies`
+
+Use this optional list to catch accidental edits outside a branch's assigned
+area before a job enters the queue. Each rule requires `branches` and at least
+one of `allow` or `deny`. Each field takes a non-empty list of unique patterns
+using the [gate path syntax](#gatespaths). Match branch names without
+`refs/heads/` and paths relative to the repository root.
+
+```yaml
+path_policies:
+  - branches: ["**"]
+    deny: ["src/shared/generated/**"]
+  - branches: ["client/**"]
+    allow: ["src/client/**", "src/shared/**"]
+  - branches: ["server/**"]
+    allow: ["src/server/**", "src/shared/**"]
+```
+
+Here `client/login` can edit `src/shared/types.ts`. The first rule blocks
+`src/shared/generated/types.ts` on every branch, including `client/login`.
+
+- A rule applies when any of its branch patterns matches. Each changed path
+  must pass every applicable rule, in any order.
+- When a rule has an `allow` list, the path must match at least one entry.
+  Any matching `deny` entry blocks the path. Omitting `allow` permits all
+  paths that pass the other checks.
+- With no matching rule, an empty policy list or no configuration for this
+  feature, the job has no path restrictions. Branch names are chosen by the
+  submitter. Do not rely on these checks for access control.
+
+`enqueue`, `retry` and `supersede` use the control checkout configuration at
+submission. For each new job, mergetrain compares the pinned task commit
+with its merge base with the captured integration tracking commit. This
+checks the net change, including deletions and both sides of moves. Updates
+made only on the integration branch do not count. A stacked branch includes
+changes from its unmerged parent.
+
+A violation reports the offending paths. An unreadable diff, non-UTF-8 path
+or missing or ambiguous merge base also stops submission. The queue stays
+unchanged, including for a failed multi-job replacement. Policy edits do
+not affect jobs already queued. Upgrade all submitting clients before relying
+on this field because older clients may ignore it.
+
 ## `notify`
 
 ```yaml

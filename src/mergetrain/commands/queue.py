@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ..cli_support import (
@@ -14,6 +15,7 @@ from ..cli_support import (
     dump_json,
 )
 from ..command_runner import run_command
+from ..config import MergetrainConfig
 from ..deploy_plan import deploy_destination_sha, deploy_execution_policy_sha
 from ..errors import CommandFailed, MergetrainError, QueueError
 from ..git_ops import (
@@ -25,6 +27,7 @@ from ..git_ops import (
     git_worktree_clean,
     git_worktrees_for_branch,
 )
+from ..path_gates import any_path_matches, parse_name_status_z
 from ..persistence.connection import connect
 from ..persistence.jobs import (
     SupersedeReplacement,
@@ -110,6 +113,45 @@ def _resolve_enqueue_worktree(
     )
 
 
+def _capture_job_head(
+    config: MergetrainConfig, worktree: Path, branch: str, base_sha: str
+) -> str:
+    head = _capture_sha_or_error(worktree, f"refs/heads/{branch}", label="head")
+    rules = [r for r in config.path_policies if any_path_matches(r.branches, (branch,))]
+    if not rules:
+        return head
+
+    # The command runner retains only a text tail. Preserve every filename byte
+    # (including embedded CR/LF) and treat a rename as a deletion and addition.
+    try:
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "paths"
+            run_command(
+                [
+                    "git", "diff", "--merge-base", "--name-status", "-z", "--no-renames",
+                    "--no-relative", "--ignore-submodules=none", f"--output={output}",
+                    base_sha, head, "--",
+                ],
+                cwd=config.repo,
+                timeout_seconds=config.queue.command_timeout_seconds,
+            )
+            paths = parse_name_status_z(output.read_bytes().decode("utf-8"))
+    except (MergetrainError, OSError, ValueError) as exc:
+        raise QueueError(f"cannot determine changed paths for {branch}: {exc}") from exc
+
+    violations = [
+        repr(path) for path in paths
+        if any(
+            any_path_matches(rule.deny, (path,))
+            or (rule.allow and not any_path_matches(rule.allow, (path,)))
+            for rule in rules
+        )
+    ]
+    if violations:
+        raise QueueError(f"path policy violation for {branch}: {', '.join(violations)}")
+    return head
+
+
 def cmd_enqueue(args: argparse.Namespace) -> int:
     config = config_from_args(args)
     _preflight_config(config)
@@ -126,7 +168,7 @@ def cmd_enqueue(args: argparse.Namespace) -> int:
     # identities from Git. User-supplied SHAs and readiness bypasses no longer
     # exist, so the queue row always describes the branch that was inspected.
     base_sha = _capture_sha_or_error(config.repo, config.git.integration_tracking_ref, label="base")
-    head_sha = _capture_sha_or_error(worktree, f"refs/heads/{args.branch}", label="head")
+    head_sha = _capture_job_head(config, worktree, args.branch, base_sha)
     approval_destination_sha = deploy_destination_sha(config) if args.auto else ""
     approval_execution_policy_sha = deploy_execution_policy_sha(config) if args.auto else ""
     conn = connect(config.state.db)
@@ -191,7 +233,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
             _validate_enqueue_worktree(worktree, repair_branch, repo=config.repo)
 
         base_sha = _capture_sha_or_error(config.repo, config.git.integration_tracking_ref, label="base")
-        head_sha = _capture_sha_or_error(worktree, f"refs/heads/{repair_branch}", label="head")
+        head_sha = _capture_job_head(config, worktree, repair_branch, base_sha)
         current_destination_sha = ""
         current_execution_policy_sha = ""
         if original.auto_deploy or args.auto:
@@ -245,7 +287,7 @@ def cmd_supersede(args: argparse.Namespace) -> int:
     for task, branch, worktree_value in args.replacement:
         worktree = Path(worktree_value).expanduser().resolve()
         _validate_enqueue_worktree(worktree, branch, repo=config.repo)
-        head_sha = _capture_sha_or_error(worktree, f"refs/heads/{branch}", label="head")
+        head_sha = _capture_job_head(config, worktree, branch, base_sha)
         replacements.append(
             SupersedeReplacement(
                 task=task,
