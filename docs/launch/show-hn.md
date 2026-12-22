@@ -21,7 +21,12 @@ tree passes configured gates, and deployment remains a separate human-approved
 atomic Git update with post-push verification. If a push is interrupted, it
 reconciles local evidence with the remote rather than guessing or replaying it.
 
-The shortest way to see the workflow is:
+One question worth testing is how much work lands on a fixed model budget.
+If faster responses cost extra, try several normal-speed sessions on
+independent tasks. Each session uses tokens, so the comparison I care about
+is total spend per merged task, including retries and integration fixes.
+
+Try it locally.
 
 ```sh
 uvx mergetrain demo

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Explain how to compare parallel sessions at normal speed with faster modes
+  using total model spend per merged task.
+
 - Collect packaged tests in routine CI and run the full source distribution
   suite during pre-release checks. Keep testing the archive before upload.
 

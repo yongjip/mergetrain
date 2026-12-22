@@ -64,7 +64,9 @@ h3 { margin-bottom: 10px; font-size: 24px; line-height: 1.25; letter-spacing: -.
 .band { border-block: 1px solid var(--line); background: #f0f2f5; }
 .problem { padding-block: 86px; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 90px; align-items: end; }
-.split p:last-child { margin: 0; color: var(--muted); font-size: 19px; }
+.problem h2 { margin: 0; text-wrap: balance; }
+.problem .split > div:last-child { color: var(--muted); font-size: 19px; }
+.problem a { color: var(--accent); text-underline-offset: 3px; }
 .section { padding-block: 112px; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 54px; }
 .steps article, .proof-grid article, .integration-grid article { padding: 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }

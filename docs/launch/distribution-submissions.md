@@ -17,6 +17,13 @@ the merge coordinator. Agents commit and enqueue their worktree branches; one
 local runner assembles them in order, tests the combined tree, and performs one
 approval-gated atomic Git push with durable recovery evidence.
 
+**For teams comparing model costs**
+
+How much can you ship on the same budget? When faster modes cost extra,
+run independent tasks in parallel at normal speed. mergetrain checks the
+branches together and gives you one push to approve. Compare the total
+cost of all sessions per merged task, including fixes and retries.
+
 **Audience**
 
 Developers running multiple coding agents in Git worktrees who integrate local

@@ -18,6 +18,32 @@ Cache and validated-gate reuse solve different problems. A cache accelerates a
 gate that still runs. Reuse skips eligible pre-push gates after restoring and
 verifying an exact validation identity.
 
+## Compare cost per merged task
+
+When several tasks can start from the same commit, try running them in
+parallel at normal speed. If your provider charges a premium for Fast or
+Ultra Fast mode, this can leave more of your budget for completed work.
+A single urgent fix or a series of dependent changes may benefit more from
+a faster session.
+
+1. Pick independent tasks with clear acceptance tests. For example, fix a
+   health check, improve cache eviction, and update an installation guide.
+2. Compare one faster session working through the list with normal-speed
+   sessions working in separate worktrees. Use the same model, starting
+   commit, checks, and review criteria in separate trials.
+3. Let each agent enqueue its commit. Use one runner to test the combined
+   result and push the approved changes. Count each accepted task once,
+   even if several land in a single push.
+4. Divide the total model charges across all sessions by the number of
+   accepted tasks merged. Include planning, retries, conflicts, and fixes.
+   If no task lands, report the spend and zero completions.
+
+Use your provider's usage records for charges and token counts. mergetrain
+does not choose the model speed or track billing. Compare elapsed time as
+well. Under a fixed budget, count how many tasks land before you reach it.
+Extra sessions can repeat context and use more tokens, especially when
+changes overlap.
+
 ## Measure the critical path first
 
 Start with read-only commands:

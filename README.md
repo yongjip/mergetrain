@@ -9,12 +9,21 @@
 
 **Safely integrate committed branches from parallel coding agents.**
 
-mergetrain is a local merge queue for parallel LLM agents. These coding agents
-use large language models and work in Git worktrees. mergetrain runs on your
-machine. A train is a group of queued task branches. A gate is a configured
-test or check. Each agent commits and enqueues its branch. One runner merges
-branches in enqueue order and runs gates on the combined result. It updates
-your Git refs atomically only after explicit approval.
+mergetrain is a local merge queue for parallel coding agents. Run several
+sessions at normal speed, each in its own Git worktree.
+One agent can fix a health check while another improves caching and a third
+updates the docs. Each agent commits and queues its branch. One local
+mergetrain runner merges the branches in order, tests them together, and
+pushes the result atomically after your approval.
+
+**How much can you ship on the same budget?** If your provider charges extra
+for Fast or Ultra Fast mode, overlapping independent tasks at normal speed
+can help you finish more work for the same spend. Each session still uses
+tokens. [Compare cost per merged task](docs/best-practices.md#compare-cost-per-merged-task)
+including retries and fixes.
+
+A train is a group of queued task branches. A gate is a configured test or
+check.
 
 mergetrain is designed for one operator managing local repositories.
 
