@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 3.9.0 - 2026-12-23
+
+### Upgrade notes
+
+- Machine contract **5**, config schema **2** and queue schema **16** remain
+  compatible. No database migration is required.
+- Upgrade the CLI, plugins and all submitting clients before enabling
+  `path_policies`. Restart daemons when idle and reconnect MCP sessions.
+  Review existing jobs separately. The new rules apply at submission.
+- Upgrade runners before using verify hook exit code 75. Keep deployments
+  with `verify_status=unknown` in Attention until the result is confirmed.
+
+### Changes
+
+- Add optional `path_policies` to check branch-specific `allow` and `deny`
+  patterns before enqueue, retry and supersede (#285). Existing jobs are
+  unaffected. Upgrade all submitting clients before enabling this setting.
 
 - Explain how to compare parallel sessions at normal speed with faster modes
   using total model spend per merged task. Add a laptop workflow for
@@ -31,10 +47,6 @@
   this distinction.
 - Use the control checkout's development tools for this repository's CLI and
   MCP gates. Report missing CI evidence separately from confirmed test failures.
-
-- Add optional `path_policies` to check branch-specific `allow` and `deny`
-  patterns before enqueue, retry and supersede (#285). Existing jobs are
-  unaffected. Upgrade all submitting clients before enabling this setting.
 
 ## 3.8.0 - 2026-12-18
 

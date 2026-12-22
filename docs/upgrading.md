@@ -93,6 +93,18 @@ responses, including refusal of unknown safety actions and unsupported
 contracts. Use fixtures or disposable repositories for checks that would
 otherwise validate or deploy live work.
 
+## Branch path policies and verification in 3.9.0
+
+Upgrade every submitting CLI and plugin before enabling
+[`path_policies`](config.md#path_policies) in the control checkout. Restart
+MCP sessions and restart the daemon at an idle boundary. Check the running
+versions. Existing jobs keep their recorded scope. Review pending work
+separately before relying on the new rules.
+
+A verify hook can now return exit code 75 for missing evidence. Consumers
+should keep `verify_status=unknown` in Attention until verification succeeds.
+Other nonzero hook exits still indicate failure.
+
 ## Ordered validation in 3.8.0
 
 The default batch policy, original approvals and existing queue schema remain
