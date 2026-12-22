@@ -3,8 +3,8 @@
 This guide is for one person running several Claude Code or Codex sessions on
 one laptop, with one mergetrain queue landing their work. It assumes the
 repository is set up as in the [quickstart](quickstart.md): landed
-configuration, real gates, and linked agent instructions. Every recipe below
-ran in disposable repositories with a local bare remote using mergetrain
+configuration, real gates, and linked agent instructions. The original workflow tests
+used disposable repositories with a local bare remote and mergetrain
 **3.7.0**; see [What was tested](#what-was-tested).
 
 Install one mergetrain release for the daemon and for every session. Agent
@@ -43,6 +43,26 @@ worktree. In the tested `workspace-write` sandbox, with the control checkout
 passed as `--add-dir`, the first `git switch -c` still failed with
 `cannot lock ref`; Codex completed it through its configured approval flow.
 Expect that request unless your Codex setup already grants those writes.
+
+## Choose how many sessions to run
+
+Start with two independent tasks. Give one normal-speed session a health
+check fix and another an installation guide update. Use a separate worktree
+for each. Have both agents commit and enqueue their branches, then let one
+runner test the combined result. Keep the usual approval step.
+
+If your provider charges extra for Fast or Ultra Fast mode, compare this
+setup with a single faster session doing the same work. For a fixed budget,
+count accepted tasks merged. For a fixed task list, compare elapsed time
+and [cost per merged task](best-practices.md#compare-cost-per-merged-task).
+Use the provider's charges for all sessions, including repeated context,
+fixes and retries. A single push can land several tasks.
+
+Before adding a third session, check whether the laptop can keep up.
+Run `mergetrain stats --json` and compare queue wait and gate time across
+runs. If builds saturate the laptop or agents keep editing the same files,
+reduce concurrency or split the work differently. These timings measure
+integration delays. They cannot tell you how much the model cost.
 
 ## Approve unattended landing explicitly
 
