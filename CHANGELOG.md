@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Separate failure attribution from Git and queue operations while preserving
+  probe order, fallback and fresh validation of surviving jobs.
+
 - Share verification warning rules across job views and recovery. Read worktree
   diagnostics in one Git status call and preserve literal changed paths for
   both branch policies and gate selection.

@@ -57,15 +57,16 @@ one-way responsibilities:
 | `validation_reuse.py` | validation identity construction and the fail-closed validated-reuse decision table |
 | `worktree_manager.py` | ephemeral and persistent integration-worktree preparation, cleanup, and declared cache handling |
 | `atomic_push.py` | the clean-tree tripwire, durable pending marker, audit ref, atomic push classification, and post-push verification state |
-| `git_runner.py` | queue events and lease fencing plus train assembly, failure isolation, and bisection orchestration |
+| `failure_isolation.py` | ordered subset selection, per-train probe cache and failure attribution |
+| `git_runner.py` | queue events, lease fencing, train assembly, probe execution and fallback |
 
 Dependencies point toward the narrow collaborators: `git_runner` composes
 them, while CLI and recovery code import only the primitives they use. The
 collaborators must not import `git_runner`; this avoids cycles and keeps queue
-state orchestration at the outer boundary. Batch assembly and failure isolation
-remain together because they share train state and fallback rules; splitting
-them again should wait for a smaller stable interface rather than moving a
-mutually recursive algorithm behind forwarding classes.
+state orchestration at the outer boundary. The isolation algorithm receives ordered jobs and
+a callback that checks one subset. It returns individual failures, conflict
+groups and survivors. The runner owns Git operations, fallback, queue updates
+and validation of the survivors as a fresh train.
 
 The CLI follows the same outer-boundary rule. `cli.py` owns `argparse`, handler
 selection, and the process-level error envelope. Execution lives under

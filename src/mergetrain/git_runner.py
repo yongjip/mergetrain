@@ -39,6 +39,7 @@ from .errors import (
     PushRejected,
     QueueBusy,
 )
+from .failure_isolation import IsolationInconclusive, isolate_failures
 from .gate_runner import GateProgress, GateRunner
 from .git_destination import resolve_git_destination
 from .git_ops import (
@@ -57,10 +58,6 @@ from .validation_reuse import ValidationReuse, unauthorized_reuse_decision
 from .worktree_manager import WorktreeManager
 
 Pulse = Callable[[], None]
-
-
-class _BisectAbort(Exception):
-    """Bisect isolation cannot classify the failure from gate evidence."""
 
 
 class _AlreadyLanded(PushRejected):
@@ -627,8 +624,6 @@ class GitRunner:
         jobs are re-run through ``process_batch``, so nothing ships without
         a full gate pass over the exact final combination.
         """
-        order = {job.id: index for index, job in enumerate(merged_jobs)}
-        probe_cache: dict[frozenset[int], bool] = {}
         probe_count = 0
         probe_worktree = self._worktrees.worktree_path(merged_jobs[0].id)
         emit = partial(self._event, conn, lease_token=lease_token)
@@ -644,19 +639,9 @@ class GitRunner:
                 worktree=probe_worktree,
             )
 
-        def probe(subset: Sequence[Job]) -> bool:
-            """Assemble ``subset`` on the recorded base and run the gates.
-
-            Returns True iff the merges are clean and every gate passes.
-            Raises ``_BisectAbort`` on a merge conflict: a subset whose merge
-            does not reproduce the train's context cannot be classified by
-            gate evidence, so the caller falls back to linear isolation.
-            """
+        def passes(members: Sequence[Job]) -> bool:
+            """Run one ordered subset against the recorded base."""
             nonlocal probe_count
-            members = sorted(subset, key=lambda job: order[job.id])
-            key = frozenset(job.id for job in members)
-            if key in probe_cache:
-                return probe_cache[key]
             probe_count += 1
             ids = [job.id for job in members]
             log.write(f"\n## bisect probe {probe_count}: jobs {ids}\n")
@@ -677,7 +662,7 @@ class GitRunner:
                         log=log,
                         check=False,
                     )
-                    raise _BisectAbort(
+                    raise IsolationInconclusive(
                         f"probe merge of job {job.id} ({job.branch}) conflicted "
                         f"without its train predecessors"
                     )
@@ -689,75 +674,9 @@ class GitRunner:
                     base_ref=integration_base_sha,
                     head_ref=git_rev_parse(probe_worktree, "HEAD"),
                 )
-                passed = True
             except CommandFailed:
-                passed = False
-            probe_cache[key] = passed
-            return passed
-
-        singles: list[Job] = []
-        conflict_sets: list[list[Job]] = []
-
-        def minimize_joint_failure(subset: list[Job]) -> None:
-            """Both halves of ``subset`` pass alone, so the failure is joint.
-
-            Greedily shrink to a minimal failing set, then verify each
-            remaining member really passes alone before calling the set a
-            semantic conflict. Members proven unnecessary rejoin the
-            survivors; a failure that does not reproduce aborts to linear
-            isolation instead of blaming anyone.
-            """
-            if probe(subset):
-                raise _BisectAbort(
-                    "train gate failure did not reproduce when the full "
-                    "subset was re-assembled (flaky gate?)"
-                )
-            minimal = list(subset)
-            for job in list(minimal):
-                if len(minimal) == 1:
-                    break
-                reduced = [item for item in minimal if item.id != job.id]
-                if not probe(reduced):
-                    minimal = reduced
-            if len(minimal) == 1:
-                singles.append(minimal[0])
-                return
-            solo_failures = [job for job in minimal if not probe([job])]
-            if solo_failures:
-                # A member fails alone: the joint attribution is unsound, so
-                # only the proven-solo failures are removed; the rest rejoin
-                # the survivors (a remaining real conflict re-surfaces there).
-                singles.extend(solo_failures)
-                return
-            conflict_sets.append(minimal)
-
-        def descend(subset: list[Job]) -> None:
-            # Invariant: subset is known to fail as a combination — proven by
-            # the original train gate run (top level) or by a probe.
-            if len(subset) == 1:
-                singles.append(subset[0])
-                return
-            if len(merged_jobs) <= 3:
-                # A small train needs no intermediate subset probes to find
-                # one solo failure. The survivors run as a fresh train below;
-                # another failure there is isolated before anything can ship.
-                for job in subset:
-                    if not probe([job]):
-                        singles.append(job)
-                        return
-                minimize_joint_failure(subset)
-                return
-            mid = len(subset) // 2
-            left, right = subset[:mid], subset[mid:]
-            left_fails = not probe(left)
-            right_fails = not probe(right)
-            if left_fails:
-                descend(left)
-            if right_fails:
-                descend(right)
-            if left_fails or right_fails:
-                return
-            minimize_joint_failure(subset)
+                return False
+            return True
 
         try:
             # Claim the path before it exists, so gc never sees it unowned.
@@ -775,10 +694,10 @@ class GitRunner:
                 log=log,
             )
             try:
-                descend(list(merged_jobs))
+                isolation = isolate_failures(merged_jobs, passes)
             finally:
                 self._worktrees.cleanup(probe_worktree, log=log, keep_worktree=False)
-        except _BisectAbort as abort:
+        except IsolationInconclusive as abort:
             log.write(f"\nbisect aborted: {abort}; falling back to linear isolation\n")
             emit(
                 phase="gating",
@@ -797,11 +716,9 @@ class GitRunner:
                 expected_plan_sha=expected_plan_sha,
             )
 
-        culprit_ids = {job.id for job in singles}
-        for group in conflict_sets:
-            culprit_ids.update(job.id for job in group)
-        goods = [job for job in merged_jobs if job.id not in culprit_ids]
-
+        singles = isolation.singles
+        conflict_sets = isolation.conflict_sets
+        goods = isolation.survivors
         results = []
         for job in singles:
             results.append(
