@@ -40,10 +40,10 @@ python -m pip install mergetrain
 
 ## Platforms
 
-Continuously tested on **macOS and Linux** (Python 3.10–3.14) and on
-**Windows** (Python 3.13) — the full suite runs on `windows-latest` in CI as a
-blocking check, covering queue locking, worktree paths, and subprocess
-handling. Real-world Windows reports (including "it just worked") are still
+Release checks cover **Intel macOS and Linux** (Python 3.10–3.15) and
+**Windows** (Python 3.13). Each pull request runs the suite on Linux 3.10
+and 3.15, Intel macOS 3.12 and Windows 3.13. The Windows check covers
+queue locking, worktree paths and subprocess handling. Real-world Windows reports (including "it just worked") are still
 welcome on the [tracking issue](https://github.com/yongjip/mergetrain/issues/33),
 since a clean CI runner cannot exercise every local Git configuration.
 

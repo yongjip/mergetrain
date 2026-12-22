@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Post-push verify hook: confirm GitHub Actions accepted the SHA we just pushed.
 #
-# mergetrain gates run on one machine, so they cannot see the Windows and
-# Python 3.10-3.14 legs that only CI runs. Without this hook a deploy that
+# mergetrain gates run on one machine, so they cannot see the Windows, Intel macOS
+# and Linux checks that only CI runs. Without this hook a deploy that
 # breaks such a leg lands silently -- `main` stayed red for two days that way
 # after the demo command landed. A failure here is recorded as a post-push
 # verify warning against the deployed job rather than as a failed deploy: the

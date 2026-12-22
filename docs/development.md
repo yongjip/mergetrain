@@ -275,7 +275,7 @@ through a disposable repository and bare remote, from init through an approved
 atomic deploy, and exits non-zero when any outcome differs from the expected
 one.
 
-Supported and tested Python: 3.10 through 3.14. See the
+Release checks cover Python 3.10 through 3.15. See the
 [release checklist](release.md) for the full publish flow.
 
 ## Documentation media
@@ -422,7 +422,7 @@ shortens the independent lint phase without overlapping pytest-xdist's
 CPU-heavy worker pool. The built-in integrity check still finishes first.
 
 One machine cannot reproduce the whole matrix, so the CI legs it cannot run
-(Windows, Python 3.10-3.14, `package`) are covered *after* the push by
+(Windows, Intel macOS, Linux 3.10 and 3.15, `package`) are covered *after* the push by
 the `github-ci` verify hook — [`scripts/verify-ci.sh`](../scripts/verify-ci.sh)
 waits for the `ci.yml` run on the pushed SHA. Tunables:
 

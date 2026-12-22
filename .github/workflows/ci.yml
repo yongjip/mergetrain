@@ -14,12 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-        # Windows is now verified and blocking (issue #33). One Python version
-        # keeps the matrix fast; the pure-Python code path is the same across
-        # versions, and the OS-specific behavior is what Windows guards.
         include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.15"
+          - os: macos-15-intel
+            python-version: "3.12"
           - os: windows-latest
             python-version: "3.13"
     steps:

@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       commit_sha: ${{ steps.source.outputs.commit_sha }}
@@ -45,6 +46,18 @@ jobs:
             --tag "${RELEASE_TAG}" \
             --allowed-signers .github/release-allowed-signers \
             --github-output "${GITHUB_OUTPUT}"
+      - name: Require successful release compatibility checks on the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: |
+          conclusion=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow release-checks.yml \
+            --branch main --event workflow_dispatch --commit "${RELEASE_COMMIT_SHA}" \
+            --limit 1 --json conclusion --jq '.[0].conclusion')
+          if [ "$conclusion" != success ]; then
+            echo "::error::Release compatibility must pass on main at ${RELEASE_COMMIT_SHA}"
+            exit 1
+          fi
       - name: Require the human-published immutable release
         env:
           GH_TOKEN: ${{ github.token }}

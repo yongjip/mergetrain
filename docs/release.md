@@ -49,8 +49,8 @@ off, and recommends a prompt patch release instead of waiting to be asked.
 
 Every pull request runs:
 
-- unit tests on macOS and Linux with Python 3.10 through 3.14, plus one blocking
-  Windows Python version;
+- unit tests on Ubuntu (Python 3.10 and 3.15), Intel macOS (3.12) and
+  Windows (3.13), also run on pushes to main;
 - version, changelog, and security support-policy consistency checks;
 - immutable full-commit pins for every external GitHub Action;
 - isolated sdist and wheel builds, followed by extraction and execution of the
@@ -203,13 +203,28 @@ an upload that already succeeded.
    does. Include any required consumer adaptation and live daemon/MCP restart
    sequence, so agents can follow [the upgrade procedure](upgrading.md) while
    keeping the target release and existing work.
-4. Create a signed annotated tag on the exact verified `main` commit, verify it
+4. After integrating the release preparation, run the **Release compatibility**
+   workflow on `main` before tagging. This manual run tests Python 3.10–3.15
+   on both Ubuntu and Intel macOS plus Windows 3.13 (13 combinations).
+
+   ```sh
+   gh workflow run release-checks.yml --ref main
+   gh run list --workflow release-checks.yml --branch main --limit 1 \
+     --json headSha,status,conclusion,url
+   ```
+
+   Wait for success and confirm the run SHA matches the commit you tag.
+   If main moves, repeat the checks for the new candidate or tag the original
+   tested commit. Production publication requires a successful latest manual
+   run on main for the exact signed commit.
+
+   Create a signed annotated tag on the exact verified `main` commit, verify it
    locally against the tracked allowed signer, and push it. Unsigned release
    tags are rejected by the release workflow:
 
    ```sh
-   git switch main
-   git pull --ff-only
+   git fetch origin main
+   git switch --detach "<headSha from the successful run>"
    python scripts/check_release.py --tag v0.1.0
    git tag -s v0.1.0 -m "mergetrain 0.1.0"
    git verify-tag v0.1.0

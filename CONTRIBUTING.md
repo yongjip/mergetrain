@@ -10,7 +10,7 @@ it works.
 python -m pip install -e ".[dev]"
 ```
 
-Python 3.10–3.14 are supported. PyYAML is the one required runtime dependency;
+Python 3.10–3.15 are supported. PyYAML is the one required runtime dependency;
 configuration must continue to use `safe_load`, preserve existing
 `.mergetrain.yaml` files, and fail closed during typed policy validation.
 
@@ -51,4 +51,4 @@ matching dated changelog heading.
 
 Keep each PR focused on one logical change, with a clear conventional commit
 message. CI must be green before merge: `ruff` + `mypy` + `pytest` across the
-3.10–3.14 matrix, package metadata, and a clean-wheel installation smoke test.
+[four routine combinations](docs/release.md#what-ci-verifies), package metadata, and a clean-wheel installation smoke test.

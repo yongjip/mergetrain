@@ -334,8 +334,8 @@ verify commands are trusted code; review the
 [security boundary](https://github.com/yongjip/mergetrain/blob/main/docs/security.md)
 before enabling unattended jobs.
 
-These guarantees are exercised on macOS and Linux across Python 3.10–3.14 and
-on Windows, including real-Git fault injection around `git push --atomic`. A
+Release checks cover Python 3.10–3.15 on Intel macOS and Linux and
+Python 3.13 on Windows, including real-Git fault injection around `git push --atomic`. A
 dedicated soak repository completed 20 landed trains at a 100% land rate,
 including planned conflict recovery and a real killed-push reconciliation whose
 verdict matched the remote. See the

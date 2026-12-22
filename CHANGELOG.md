@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Test Python 3.15 and use Intel macOS in CI. Run four combinations on
+  pushes to main and pull requests. Require the full release matrix on
+  the signed commit before production publication.
+
 - Separate failure attribution from Git and queue operations while preserving
   probe order, fallback and fresh validation of surviving jobs.
 
