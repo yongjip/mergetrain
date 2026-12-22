@@ -124,6 +124,12 @@ class PathPolicies(unittest.TestCase):
         self.commit(self.task)
         self.enqueue(success=True)
 
+    def test_hidden_untracked_file_blocks_enqueue_and_names_the_file(self):
+        self.git("config", "status.showUntrackedFiles", "no")
+        (self.task / "pending.py").touch()
+        self.assertIn("pending.py", str(self.enqueue()))
+        self.assertFalse(self.db.exists())
+
     def test_unmatched_branch(self):
         self.config.write_text('path_policies: [{branches: ["other/**"], deny: ["**"]}]')
         (self.task / "outside.txt").unlink()

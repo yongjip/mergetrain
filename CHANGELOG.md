@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Check untracked files and submodule changes even when Git hides them.
+  Run the built-in whitespace check against the captured commits.
+- Treat verify hook exit 75 as an inconclusive result on deploy and recheck.
+  It leaves the deployment in Attention with `verify_status=unknown`.
+  Other nonzero exits still report failure. Upgrade runners before relying on
+  this distinction.
+- Use the control checkout's development tools for this repository's CLI and
+  MCP gates. Report missing CI evidence separately from confirmed test failures.
+
 - Add optional `path_policies` to check branch-specific `allow` and `deny`
   patterns before enqueue, retry and supersede (#285). Existing jobs are
   unaffected. Upgrade all submitting clients before enabling this setting.

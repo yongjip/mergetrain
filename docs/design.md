@@ -494,7 +494,9 @@ does not by itself prove or authorize a provider release.
 
 Because a push already updates the remote, a verify-hook failure after push does
 **not** mark jobs `failed`. The jobs stay `deployed` with
-`push_status=succeeded` and `verify_status=failed`. CLI results use
+`push_status=succeeded`. A hook that exits 75 leaves `verify_status=unknown`.
+Other nonzero exits set `verify_status=failed`. Reverification applies the same
+rule to the entire deployed group. CLI results use
 `result=warning`/`ok=true`, and the terminal completion event stays in warning
 state so it cannot visually erase the unresolved verification result. A schema
 v4 migration backfills legacy `deployed` rows as pushed and recognizes the

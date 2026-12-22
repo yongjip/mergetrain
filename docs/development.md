@@ -405,9 +405,12 @@ the checks CI runs:
 | `ruff`, `mypy` | the blocking `lint` CI job |
 | `tests` | the full unit suite on Python 3.12, parallelized with pytest-xdist |
 
-These gates require the `dev` extra. Invoke mergetrain from the same reviewed
-virtualenv so its `bin` directory supplies `ruff`, `mypy`, `pytest`, and the
-`python3.12` launcher. Plain `unittest` discovery remains available as a
+Install the `dev` extra in a Python 3.12 virtualenv at `.venv` in the control
+checkout. For this repository, `sh scripts/dev-gate.sh` finds that checkout
+from Git's common directory and prepends its `.venv/bin` to `PATH` before
+executing each command. CLI and MCP gates share the same tools even when
+launched from different environments. Without that directory the commands
+use the runner's normal search path. Plain `unittest` discovery remains available as a
 dependency-light contributor command, but it is intentionally not the deploy
 gate: serial execution turns the current suite into a roughly five-minute
 delay, while the CI-shaped parallel run completes in about one minute.
@@ -429,11 +432,11 @@ waits for the `ci.yml` run on the pushed SHA. Tunables:
 | `MERGETRAIN_CI_POLL_SECONDS` | `15` | interval between polls |
 | `MERGETRAIN_CI_WORKFLOW` | `ci.yml` | workflow to watch |
 
-A verify failure records a post-push verify warning on the already-deployed job
-(`verify_status: failed`); it cannot un-land a push, and it is deliberately not
-reported as a failed deploy. The hook skips when `gh` is missing or has no
-credentials, because an unavailable CLI is not evidence about the commit, and it
-treats "still running" as needing attention rather than as a pass.
+The hook checks the push workflow for the deployed commit. A confirmed job
+failure records `failed`. Missing credentials, an unavailable GitHub CLI,
+an inconclusive query, cancellation without a failed job or an expired wait
+returns exit 75 and records `unknown`. Both outcomes keep the deployed job in
+Attention. Recheck with `mergetrain verify --job ID` when evidence is available.
 
 ## Conventions
 

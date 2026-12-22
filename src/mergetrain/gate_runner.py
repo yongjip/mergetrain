@@ -377,7 +377,7 @@ class GateRunner:
             "git",
             "diff",
             "--check",
-            f"{self.config.git.integration_tracking_ref}..HEAD",
+            f"{base_ref or self.config.git.integration_tracking_ref}..{head_ref}",
         ]
         if on_gate:
             on_gate("diff-check", "active", 1, total, display_command(diff_command))

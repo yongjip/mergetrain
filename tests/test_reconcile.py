@@ -1588,6 +1588,22 @@ class VerifyRerunTests(unittest.TestCase):
             conn.close()
         return job.id, deploy_sha
 
+    def test_inconclusive_verify_remains_unresolved(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo, _ = make_demo_repo(Path(td), verify_command="exit 75")
+            job_id, _ = self._stage_unknown_deploy(repo)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = main(["--repo", str(repo), "verify", "--job", str(job_id), "--json"])
+            self.assertEqual(code, 1)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["resolved"][0]["verify_status"], "unknown")
+            conn = connect(load_config(repo=repo).state.db)
+            try:
+                self.assertEqual(get_job(conn, job_id).verify_status, "unknown")
+            finally:
+                conn.close()
+
     def test_verify_without_ack_reruns_hook_at_deploy_sha(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

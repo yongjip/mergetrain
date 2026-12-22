@@ -674,7 +674,15 @@ Verify hooks run after push. A verify failure means the remote ref was already
 updated, so mergetrain keeps `status=deployed` while recording
 `push_status=succeeded`, `verify_status=failed`, and a warning note. Runs with no
 hooks record `verify_status=not_configured`; configured hooks that all pass record
-`verify_status=succeeded`. A later `verify --job` re-run is allowed only while
+`verify_status=succeeded`.
+
+A verify hook can exit 75 (`EX_TEMPFAIL`) when it cannot establish the outcome.
+The first nonzero exit stops the hook sequence. Exit 75 records
+`verify_status=unknown` and keeps the deployed job in Attention. Other nonzero
+exits record `failed`. This applies only to post-push hooks. A pre-push gate
+that exits 75 still fails. Older runners record 75 as failed.
+
+A later `verify --job` re-run is allowed only while
 the current hook policy matches the identity recorded at deployment, and it
 updates that deployment's train members together. Removing or changing hooks
 requires explicit `--ack succeeded|failed`; an empty current list is never an

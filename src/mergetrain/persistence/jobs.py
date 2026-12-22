@@ -615,8 +615,8 @@ def resolve_deployment_verify_status(
     Legacy rows have no safe grouping identity and therefore fall back to the
     selected row only rather than guessing from train IDs or commit SHAs.
     """
-    if verify_status not in {"succeeded", "failed"}:
-        raise QueueError(f"verify_status must be 'succeeded' or 'failed', got {verify_status!r}")
+    if verify_status not in {"succeeded", "failed", "unknown"}:
+        raise QueueError(f"invalid verification status: {verify_status!r}")
     with immediate(conn):
         jobs = _verification_group(conn, job_id)
         ids = [job.id for job in jobs]

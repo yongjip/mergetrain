@@ -858,6 +858,22 @@ deploy:
                 ],
             )
 
+    def test_diff_check_uses_captured_commits_after_tracking_ref_moves(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo, _ = make_demo_repo(Path(td))
+            base = git(repo, "rev-parse", "HEAD")
+            (repo / "trailing.txt").write_text("extra space  \n", encoding="utf-8")
+            git(repo, "add", "trailing.txt")
+            git(repo, "commit", "-qm", "candidate")
+            candidate = git(repo, "rev-parse", "HEAD")
+            git(repo, "update-ref", "refs/remotes/origin/main", candidate)
+            gates = GitRunner(load_config(repo=repo))._gates
+            with self.assertRaisesRegex(CommandFailed, "trailing.txt"):
+                gates.run_gates(
+                    worktree=repo, log=io.StringIO(), pulse=None,
+                    base_ref=base, head_ref=candidate,
+                )
+
     def test_exact_configured_diff_check_duplicate_runs_only_once(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -2212,6 +2228,7 @@ deploy:
         for returncode, expected_verify, expected_event_state in [
             (0, "succeeded", "success"),
             (9, "failed", "warning"),
+            (75, "unknown", "warning"),
         ]:
             with self.subTest(returncode=returncode), tempfile.TemporaryDirectory() as td:
                 root = Path(td)
@@ -4026,7 +4043,7 @@ class GcWorktreeGuardTests(unittest.TestCase):
                     deploy_sha=git(repo, "rev-parse", "main"), log=io.StringIO()
                 )
 
-            self.assertTrue(verified)
+            self.assertEqual(verified, "succeeded")
             self.assertEqual(seen, [(True, [])])
 
     def test_gc_removes_a_process_worktree_its_process_left_behind(self) -> None:

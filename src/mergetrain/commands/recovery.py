@@ -328,11 +328,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 log_path = config.state.logs / f"verify-{job.id}.log"
                 config.state.logs.mkdir(parents=True, exist_ok=True)
                 with log_path.open("w", encoding="utf-8") as log:
-                    passed = GitRunner(config).reverify_deploy(
+                    outcome = GitRunner(config).reverify_deploy(
                         deploy_sha=policy_job.deploy_sha,
                         log=log,
                     )
-                outcome = "succeeded" if passed else "failed"
                 note = f"verify re-run against {policy_job.deploy_sha}: {outcome}"
             updated = resolve_deployment_verify_status(
                 conn, job.id, verify_status=outcome, note=note
@@ -344,10 +343,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
         next_action = _recovery_next_action(conn, config)
     finally:
         conn.close()
-    result = "failed" if any(item["verify_status"] == "failed" for item in resolved) else "success"
+    success = all(item["verify_status"] == "succeeded" for item in resolved)
     payload = {
         "ok": True,
-        "result": result,
+        "result": "success" if success else "failed",
         "resolved": resolved,
         "next_action": next_action,
     }
@@ -359,5 +358,4 @@ def cmd_verify(args: argparse.Namespace) -> int:
         for item in resolved:
             print(f"job {item['job_id']}: verify {item['verify_status']}")
         print(f"next action: {next_action}")
-    # Exit 1 if any re-run verify failed, so scripts can react.
-    return 0 if all(item["verify_status"] == "succeeded" for item in resolved) else 1
+    return 0 if success else 1

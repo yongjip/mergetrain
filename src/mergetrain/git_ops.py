@@ -235,10 +235,13 @@ def git_current_branch(path: str | Path) -> str:
     return git_output_or_empty(["branch", "--show-current"], cwd=path)
 
 
+_WORKTREE_STATUS = ("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+
+
 def git_worktree_clean(path: str | Path) -> bool:
     """Return cleanliness, failing closed when Git cannot establish it."""
 
-    return git_output(["status", "--porcelain"], cwd=path) == ""
+    return git_output(_WORKTREE_STATUS, cwd=path) == ""
 
 
 _REF_REJECTION = re.compile(
@@ -267,7 +270,7 @@ def is_push_rejection(stderr: str) -> bool:
 
 
 def git_dirty_paths(path: str | Path, *, limit: int = 5) -> list[str]:
-    completed = run_command(["git", "status", "--porcelain"], cwd=path, check=False)
+    completed = run_command(["git", *_WORKTREE_STATUS], cwd=path, check=False)
     if completed.returncode != 0:
         return []
     # Each line starts with a two-column status, often a space. Stripping the

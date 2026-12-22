@@ -14,6 +14,7 @@ from typing import IO, Any
 from .atomic_push import (
     AtomicPush,
     EventWriter,
+    verify_error_status,
 )
 from .atomic_push import (
     PushVerifyState as _PushVerifyState,
@@ -308,13 +309,13 @@ class GitRunner:
         finally:
             self._worktrees.cleanup(worktree, log=None, keep_worktree=False)
 
-    def reverify_deploy(self, *, deploy_sha: str, log: IO[str]) -> bool:
+    def reverify_deploy(self, *, deploy_sha: str, log: IO[str]) -> str:
         """Re-run the configured post-push verify hooks against a deploy_sha.
 
         Used by ``mergetrain verify`` to discharge a job left
         verify_status='unknown' by a crash in the post-push verify window.
         Assembles a throwaway detached worktree at the deployed commit and runs
-        the hooks there; returns True iff every hook passed. Raises if the
+        the hooks there; returns the resulting verification state. Raises if the
         commit cannot be checked out (the caller reports it, does not guess).
         """
 
@@ -339,9 +340,9 @@ class GitRunner:
         )
         try:
             self._gates.run_verify_hooks(worktree=worktree, log=log, pulse=None)
-            return True
-        except CommandFailed:
-            return False
+            return "succeeded"
+        except CommandFailed as exc:
+            return verify_error_status(exc)
         finally:
             self._worktrees.cleanup(worktree, log=log, keep_worktree=False)
 

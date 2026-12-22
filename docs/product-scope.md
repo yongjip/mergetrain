@@ -217,6 +217,18 @@ the adopter can retire the per-branch script while still rejecting a misplaced
 server edit and accepting a client branch behind main. Reconsider the field
 if adopters still need a separate check for the same paths.
 
+### Inconclusive post-push checks
+
+Job 203 exhausted the 900-second CI wait while macOS jobs were queued.
+The same hook returned success without credentials. A binary exit convention
+could not distinguish these cases from a confirmed failure or pass. Verify
+hooks can now signal missing evidence with exit 75. This maps to existing
+`unknown`, Attention and recheck behavior. No new command, config field,
+state, approval or recovery path is needed. The v3 counts remain unchanged.
+Check that absent evidence never clears Attention and confirmed failures
+remain visible. Retire this convention only if a replacement preserves both
+outcomes across deploy and recheck.
+
 ## Default decisions
 
 Prefer these in order:

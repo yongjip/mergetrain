@@ -46,6 +46,11 @@ class PushVerifyState:
     warning: str = ""
 
 
+def verify_error_status(error: CommandFailed) -> str:
+    """EX_TEMPFAIL means the hook could not determine the result."""
+    return "unknown" if error.returncode == 75 else "failed"
+
+
 def post_push_verify_status(state: PushVerifyState) -> str:
     """Return the truthful verification state after a landed push and error."""
 
@@ -347,7 +352,7 @@ class AtomicPush:
             state.verify_status = "succeeded"
             emit(phase="verifying", state="success", message="Post-push verification passed")
         except CommandFailed as exc:
-            state.verify_status = "failed"
+            state.verify_status = verify_error_status(exc)
             state.warning = f"post-push verify warning: {exc}"
             log.write(f"\nWARNING: {state.warning}\n")
             emit(
