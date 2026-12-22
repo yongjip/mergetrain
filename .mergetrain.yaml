@@ -35,18 +35,18 @@ gates:
   # a lint error could land on main and stay there; both are dev extras
   # (`pip install -e ".[dev]"`), and a missing tool fails the gate on purpose.
   - name: ruff
-    run: sh scripts/dev-gate.sh ruff check .
+    run: sh scripts/dev-gate.sh python3.15 -m ruff check .
     parallel_group: quality
     workers: 1
   - name: mypy
-    run: sh scripts/dev-gate.sh mypy
+    run: sh scripts/dev-gate.sh python3.15 -m mypy
     parallel_group: quality
     workers: 1
   # Match CI's parallel coverage invocation and critical-module ratchet. The
   # command runs through /bin/sh, so the second check executes only after
   # pytest and the overall coverage floor pass.
   - name: tests
-    run: sh scripts/dev-gate.sh python3.12 -m pytest -q -n auto --cov=mergetrain --cov-report=term-missing --cov-report=json:.coverage.json && sh scripts/dev-gate.sh python3.12 scripts/check_critical_coverage.py .coverage.json
+    run: sh scripts/dev-gate.sh python3.15 -m pytest -q -n auto --cov=mergetrain --cov-report=term-missing --cov-report=json:.coverage.json && sh scripts/dev-gate.sh python3.15 scripts/check_critical_coverage.py .coverage.json
     needs:
       - ruff
       - mypy
@@ -57,7 +57,9 @@ deploy:
     - name: github-ci
       run: scripts/verify-ci.sh
   reuse:
-    enabled: false
-    max_age_minutes: 60
+    enabled: true
+    max_age_minutes: 30
     on_mismatch: rerun
-    fingerprints: []
+    fingerprints:
+      - name: toolchain
+        run: sh scripts/dev-gate.sh python3.15 scripts/toolchain_fingerprint.py

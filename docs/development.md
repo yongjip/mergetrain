@@ -85,10 +85,10 @@ refactor that preserves behavior does not.
 mergetrain requires **Python 3.10+** (it uses `dataclass(slots=True)` and other
 3.10+ features). On macOS the built-in `/usr/bin/python3` is 3.9 and fails fast
 with `TypeError: dataclass() got an unexpected keyword argument 'slots'` — reach
-for an explicit newer interpreter (`python3.12`), a virtualenv, or pyenv. This
-repo pins `.python-version` to a 3.12 build so bare `python` resolves correctly
+for an explicit newer interpreter (`python3.15`), a virtualenv, or pyenv. This
+repo pins `.python-version` to a 3.15 build so bare `python` resolves correctly
 under pyenv shims; note that a system `python3` earlier on your `PATH` can still
-shadow it, so prefer `python` or a versioned `python3.12` when in doubt.
+shadow it, so prefer `python` or a versioned `python3.15` when in doubt.
 
 The suite remains compatible with plain `unittest`. This is the
 dependency-light contributor fallback; with the `src/` layout, put the package
@@ -403,14 +403,25 @@ the checks CI runs:
 | --- | --- |
 | `diff-check` | whitespace errors against the integration ref |
 | `ruff`, `mypy` | the blocking `lint` CI job |
-| `tests` | the full unit suite on Python 3.12, parallelized with pytest-xdist |
+| `tests` | the full unit suite on Python 3.15, parallelized with pytest-xdist |
 
-Install the `dev` extra in a Python 3.12 virtualenv at `.venv` in the control
-checkout. For this repository, `sh scripts/dev-gate.sh` finds that checkout
-from Git's common directory and prepends its `.venv/bin` to `PATH` before
-executing each command. CLI and MCP gates share the same tools even when
-launched from different environments. Without that directory the commands
-use the runner's normal search path. Plain `unittest` discovery remains available as a
+Install the `dev` extra in the control checkout. The gate wrapper searches
+`.venv-3.15/bin`, then `.venv/bin`, then the runner's normal search path.
+All gates use the same Python 3.15 interpreter across linked worktrees.
+
+```sh
+uv venv --python 3.15 .venv-3.15
+uv pip install --python .venv-3.15/bin/python -e '.[dev]'
+```
+
+Only this repository opts into validated gate reuse for 30 minutes.
+The toolchain fingerprint covers Python, the host platform, Git, installed
+package versions and selected test settings. Changes to these inputs or
+to the validated train or gate policy cause a full rerun. The fingerprint
+cannot detect in-place edits to packages that retain their version.
+The post-push CI check always runs.
+
+Plain `unittest` discovery remains available as a
 dependency-light contributor command, but it is intentionally not the deploy
 gate: serial execution turns the current suite into a roughly five-minute
 delay, while the CI-shaped parallel run completes in about one minute.

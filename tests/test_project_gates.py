@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,11 +66,38 @@ esac""",
         self.env["PATH"] += os.pathsep + os.defpath
         self.command("git", 'echo "$CONTROL/.git"')
         self.env["CONTROL"] = str(self.root / "control with spaces")
-        self.command("python3.12", "exit 1")
-        self.command("control with spaces/.venv/bin/python3.12", 'echo "$1"')
+        self.command("python3.15", "exit 1")
+        self.command("control with spaces/.venv/bin/python3.15", 'echo "$1"')
+        self.command("control with spaces/.venv-3.15/bin/python3.15", 'echo "preferred $1"')
         out = subprocess.check_output(
-            ["/bin/sh", SCRIPTS / "dev-gate.sh", "python3.12", "one argument"],
+            ["/bin/sh", SCRIPTS / "dev-gate.sh", "python3.15", "one argument"],
             env=self.env,
             text=True,
         )
-        self.assertEqual(out.strip(), "one argument")
+        self.assertEqual(out.strip(), "preferred one argument")
+
+    def test_fingerprint_tracks_git_packages_and_gate_settings(self):
+        self.env["PATH"] += os.pathsep + os.environ["PATH"]
+        self.env["PYTHONPATH"] = str(self.root)
+
+        def fingerprint():
+            return subprocess.check_output(
+                [sys.executable, SCRIPTS / "toolchain_fingerprint.py"], env=self.env, text=True
+            ).strip()
+
+        initial = fingerprint()
+        self.assertRegex(initial, r"^[0-9a-f]{64}$")
+        self.assertEqual(initial, fingerprint())
+        self.command("git", "echo other-version")
+        self.assertNotEqual(initial, fingerprint())
+        self.command("git", "echo test-commit")
+        package = self.root / "demo-1.dist-info"
+        package.mkdir()
+        metadata = package / "METADATA"
+        metadata.write_text("Name: demo\nVersion: 1\n")
+        before = fingerprint()
+        metadata.write_text("Name: demo\nVersion: 2\n")
+        self.assertNotEqual(before, fingerprint())
+        updated = fingerprint()
+        self.env["PYTEST_ADDOPTS"] = "-x"
+        self.assertNotEqual(fingerprint(), updated)

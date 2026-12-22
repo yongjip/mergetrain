@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Run this repository's local gates on Python 3.15. Reuse unchanged validation
+  results for up to 30 minutes and rerun on toolchain changes.
+
 - Test Python 3.15 and use Intel macOS in CI. Run four combinations on
   pushes to main and pull requests. Require the full release matrix on
   the signed commit before production publication.
