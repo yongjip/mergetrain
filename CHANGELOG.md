@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share verification warning rules across job views and recovery. Read worktree
+  diagnostics in one Git status call and preserve literal changed paths for
+  both branch policies and gate selection.
+
 - Check untracked files and submodule changes even when Git hides them.
   Run the built-in whitespace check against the captured commits.
 - Treat verify hook exit 75 as an inconclusive result on deploy and recheck.

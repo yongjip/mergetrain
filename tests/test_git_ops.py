@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from mergetrain.git_ops import _parse_worktree_porcelain, git_dirty_paths
+from mergetrain.config import load_config
+from mergetrain.git_ops import _parse_worktree_porcelain, git_changed_paths, git_worktree_status
 
 
 class DirtyPathTests(unittest.TestCase):
@@ -27,7 +29,39 @@ class DirtyPathTests(unittest.TestCase):
             for name in names:
                 (repo / name).write_text("two\n", encoding="utf-8")
 
-            self.assertEqual(git_dirty_paths(repo), list(names))
+            status = git_worktree_status(repo)
+            self.assertFalse(status.clean)
+            self.assertEqual(status.dirty_paths, names)
+
+
+    @unittest.skipUnless(os.name == "posix", "Windows rejects control characters in paths")
+    def test_fork_and_train_comparisons_preserve_literal_filenames(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=repo, check=True)
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            git("commit", "-qm", "base", "--allow-empty")
+            git("branch", "topic")
+            (repo / "main-only").touch()
+            git("add", ".")
+            git("commit", "-qm", "main change")
+            git("checkout", "-q", "topic")
+            name = "part\r\npart.txt"
+            (repo / name).touch()
+            git("add", ".")
+            git("commit", "-qm", "topic change")
+            config = load_config(repo=repo)
+            self.assertEqual(
+                git_changed_paths(config, repo, "main", "topic", merge_base=True), (name,)
+            )
+            self.assertCountEqual(
+                git_changed_paths(config, repo, "main", "topic"), ("main-only", name)
+            )
 
 
 class WorktreePorcelainTests(unittest.TestCase):

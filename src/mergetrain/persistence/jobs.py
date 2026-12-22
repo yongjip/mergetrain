@@ -21,6 +21,7 @@ from ..models import (
     PUSH_STATUSES,
     TERMINAL_STATUSES,
     VERIFY_STATUSES,
+    VERIFY_WARNINGS,
     Job,
 )
 from .events import _record_run_event
@@ -464,6 +465,12 @@ def list_jobs(conn: sqlite3.Connection, *, limit: int = 50) -> list[Job]:
     return [Job.from_row(row) for row in rows]
 
 
+_UNRESOLVED_VERIFY = (
+    "status = 'deployed' AND verify_status IN "
+    f"({_status_placeholders(tuple(VERIFY_WARNINGS))})"
+)
+
+
 def list_attention_jobs(conn: sqlite3.Connection) -> list[Job]:
     """Return every job that may require a runner or operator decision.
 
@@ -475,16 +482,9 @@ def list_attention_jobs(conn: sqlite3.Connection) -> list[Job]:
     """
 
     rows = conn.execute(
-        """
-        SELECT queue.* FROM deploy_queue AS queue
-        WHERE queue.status IN (
-          'queued', 'in_progress', 'blocked', 'failed', 'validated',
-          'needs_reconcile'
-        )
-        OR (queue.status = 'deployed' AND queue.verify_status = 'unknown')
-        OR (queue.status = 'deployed' AND queue.verify_status = 'failed')
-        ORDER BY queue.id DESC
-        """
+        f"SELECT * FROM deploy_queue WHERE status IN ({_status_placeholders(ACTIVE_STATUSES)}) "
+        f"OR ({_UNRESOLVED_VERIFY}) ORDER BY id DESC",
+        (*ACTIVE_STATUSES, *VERIFY_WARNINGS),
     ).fetchall()
     return [Job.from_row(row) for row in rows]
 
@@ -552,8 +552,8 @@ def list_dismissable_jobs(conn: sqlite3.Connection) -> list[Job]:
 def list_unresolved_verify_jobs(conn: sqlite3.Connection) -> list[Job]:
     """Deployed jobs whose post-push verify never resolved or failed."""
     rows = conn.execute(
-        "SELECT * FROM deploy_queue WHERE status = 'deployed' "
-        "AND verify_status IN ('unknown', 'failed') ORDER BY id ASC"
+        f"SELECT * FROM deploy_queue WHERE {_UNRESOLVED_VERIFY} ORDER BY id ASC",
+        tuple(VERIFY_WARNINGS),
     ).fetchall()
     return [Job.from_row(row) for row in rows]
 
@@ -565,7 +565,7 @@ def _verification_group(conn: sqlite3.Connection, job_id: int) -> list[Job]:
     if row is None:
         raise QueueError(f"job not found: {job_id}")
     target = Job.from_row(row)
-    if target.status != "deployed" or target.verify_status not in {"unknown", "failed"}:
+    if not target.verification_warning:
         raise QueueError(
             f"job {job_id} does not need verify attention (status={target.status}, "
             f"verify_status={target.verify_status})"

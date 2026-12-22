@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import sqlite3
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from ..cli_support import (
@@ -19,15 +18,15 @@ from ..config import MergetrainConfig
 from ..deploy_plan import deploy_destination_sha, deploy_execution_policy_sha
 from ..errors import CommandFailed, MergetrainError, QueueError
 from ..git_ops import (
+    git_changed_paths,
     git_common_dir,
     git_current_branch,
-    git_dirty_paths,
     git_repo_root,
     git_rev_parse,
-    git_worktree_clean,
+    git_worktree_status,
     git_worktrees_for_branch,
 )
-from ..path_gates import any_path_matches, parse_name_status_z
+from ..path_gates import any_path_matches
 from ..persistence.connection import connect
 from ..persistence.jobs import (
     SupersedeReplacement,
@@ -65,11 +64,10 @@ def _validate_enqueue_worktree(
         raise QueueError(f"worktree does not exist: {worktree}")
     if not git_repo_root(worktree):
         raise QueueError(f"not a git worktree: {worktree}")
-    if not git_worktree_clean(worktree):
-        dirty = git_dirty_paths(worktree)
-        hint = f" ({', '.join(dirty)})" if dirty else ""
+    status = git_worktree_status(worktree)
+    if not status.clean:
         raise QueueError(
-            f"worktree has uncommitted changes{hint}; commit or stash them. "
+            f"worktree has uncommitted changes{status.hint}; commit or stash them. "
             "(mergetrain's own .mergetrain/ state is "
             "self-ignored — if it appears here, upgrade mergetrain.)"
         )
@@ -121,21 +119,8 @@ def _capture_job_head(
     if not rules:
         return head
 
-    # The command runner retains only a text tail. Preserve every filename byte
-    # (including embedded CR/LF) and treat a rename as a deletion and addition.
     try:
-        with TemporaryDirectory() as directory:
-            output = Path(directory) / "paths"
-            run_command(
-                [
-                    "git", "diff", "--merge-base", "--name-status", "-z", "--no-renames",
-                    "--no-relative", "--ignore-submodules=none", f"--output={output}",
-                    base_sha, head, "--",
-                ],
-                cwd=config.repo,
-                timeout_seconds=config.queue.command_timeout_seconds,
-            )
-            paths = parse_name_status_z(output.read_bytes().decode("utf-8"))
+        paths = git_changed_paths(config, config.repo, base_sha, head, merge_base=True)
     except (MergetrainError, OSError, ValueError) as exc:
         raise QueueError(f"cannot determine changed paths for {branch}: {exc}") from exc
 

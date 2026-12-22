@@ -108,9 +108,7 @@ def _job_display_state(job: Job, *, stranded: bool = False) -> str:
         return "attention" if stranded else "running"
     if job.status == "validated":
         return "ready"
-    if job.status in {"blocked", "failed", "needs_reconcile"} or (
-        job.status == "deployed" and job.verify_status in {"failed", "unknown"}
-    ):
+    if job.status in {"blocked", "failed", "needs_reconcile"} or job.verification_warning:
         return "attention"
     return "done"
 

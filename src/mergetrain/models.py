@@ -14,6 +14,11 @@ ALL_STATUSES = ACTIVE_STATUSES + TERMINAL_STATUSES
 PUSH_STATUSES = ("not_run", "pending", "succeeded", "failed")
 VERIFY_STATUSES = ("not_run", "not_configured", "succeeded", "failed", "unknown")
 
+VERIFY_WARNINGS = {
+    "failed": "post_push_verification_failed",
+    "unknown": "post_push_verification_unknown",
+}
+
 
 def public_owner(owner: str) -> str:
     """A runner owner without its OS username: ``user:pid`` becomes ``local:pid``."""
@@ -65,6 +70,11 @@ class Job:
     supersession_id: str = ""
     supersedes_train_id: str = ""
     queue_order: int = 0
+
+    @property
+    def verification_warning(self) -> str | None:
+        """Only a landed job can require post-push verification."""
+        return VERIFY_WARNINGS.get(self.verify_status) if self.status == "deployed" else None
 
     @classmethod
     def from_row(cls, row: Any) -> Job:

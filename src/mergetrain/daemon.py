@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ConfigError, LockHeld, MergetrainError, QueueError
-from .models import Job
+from .models import VERIFY_WARNINGS, Job
 from .notify import (
     Notifier,
     deliver_notifications,
@@ -58,7 +58,7 @@ def _grade_batch(results: object, claimed: int, say: Say) -> str:
     total = len(statuses)
     if deployed == total:
         unverified = sum(
-            1 for job in jobs if getattr(job, "verify_status", "") in {"failed", "unknown"}
+            1 for job in jobs if getattr(job, "verify_status", "") in VERIFY_WARNINGS
         )
         if unverified:
             say(

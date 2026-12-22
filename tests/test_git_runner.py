@@ -1333,7 +1333,7 @@ deploy:
                 job = enqueue_job(conn, task="a", branch="feature/a")
                 runner = GitRunner(config)
                 with patch(
-                    "mergetrain.gate_runner.parse_name_status_z",
+                    "mergetrain.git_ops.parse_name_status_z",
                     side_effect=ValueError("broken diff"),
                 ):
                     result = runner.process_batch(conn, [job], deploy=False)[0]
@@ -1930,7 +1930,7 @@ deploy:
                 runner = GitRunner(config)
                 validated = runner.process_batch(conn, [job], deploy=False)[0]
                 with patch(
-                    "mergetrain.gate_runner.parse_name_status_z",
+                    "mergetrain.git_ops.parse_name_status_z",
                     side_effect=ValueError("broken diff"),
                 ):
                     deployed = runner.process_batch(
@@ -2171,7 +2171,7 @@ deploy:
             )
 
             with patch(
-                "mergetrain.atomic_push.git_worktree_clean",
+                "mergetrain.atomic_push.git_worktree_status",
                 side_effect=status_error,
             ):
                 with self.assertRaisesRegex(MergeBlocked, "could not verify.*clean"):

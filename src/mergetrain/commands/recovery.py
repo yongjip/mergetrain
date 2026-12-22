@@ -290,7 +290,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     try:
         if args.job is not None:
             job = get_job(conn, args.job)
-            if job.status != "deployed" or job.verify_status not in {"failed", "unknown"}:
+            if not job.verification_warning:
                 raise QueueError(
                     f"job {args.job} does not need verify attention "
                     f"(status={job.status}, verify_status={job.verify_status})"

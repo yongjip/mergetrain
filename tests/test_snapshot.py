@@ -9,6 +9,7 @@ from pathlib import Path
 from mergetrain.commands.inspection import _job_display_state
 from mergetrain.config import load_config
 from mergetrain.models import Job
+from mergetrain.observability import job_outcome
 from mergetrain.persistence.claims import claim_all_queued
 from mergetrain.persistence.connection import connect
 from mergetrain.persistence.events import record_run_event
@@ -28,6 +29,21 @@ FUTURE = "2999-01-01T00:00:00Z"
 
 
 class NextActionTests(unittest.TestCase):
+    def test_verification_warnings_agree_across_views(self):
+        for status, verification, warning in [
+            ("validated", "unknown", None),
+            ("deployed", "succeeded", None),
+            ("deployed", "failed", "post_push_verification_failed"),
+            ("deployed", "unknown", "post_push_verification_unknown"),
+        ]:
+            with self.subTest(status=status, verification=verification):
+                job = Job(1, "task", "topic", status=status, verify_status=verification)
+                self.assertEqual(attention_reason_code(job), warning)
+                self.assertEqual(_job_display_state(job) == "attention", bool(warning))
+                self.assertEqual(job_outcome(job)["warning_categories"], [warning] if warning else [])
+                self.assertNotIn("verification_warning", job.to_dict())
+
+
     def test_public_reason_redacts_before_applying_the_length_limit(self) -> None:
         secret = "s" * (PUBLIC_REASON_LIMIT * 2)
         reason, truncated = public_reason(

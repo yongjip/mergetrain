@@ -7,12 +7,15 @@ import re
 import shutil
 import stat
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import IO, Any
 
-from .command_runner import Pulse, run_command
+from .command_runner import Pulse, command_limits, run_command
 from .config import MergetrainConfig
 from .errors import MergetrainError
+from .path_gates import parse_name_status_z
 from .persistence.leases import Liveness, owner_liveness
 
 
@@ -235,13 +238,56 @@ def git_current_branch(path: str | Path) -> str:
     return git_output_or_empty(["branch", "--show-current"], cwd=path)
 
 
-_WORKTREE_STATUS = ("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+@dataclass(frozen=True, slots=True)
+class WorktreeStatus:
+    clean: bool
+    dirty_paths: tuple[str, ...]
+
+    @property
+    def hint(self) -> str:
+        return f" ({', '.join(self.dirty_paths)})" if self.dirty_paths else ""
+
+
+def git_worktree_status(path: str | Path) -> WorktreeStatus:
+    """Read cleanliness and bounded diagnostics from the same successful Git call."""
+    output = run_command(
+        ["git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
+        cwd=path,
+    ).stdout
+    # Keep both status columns, including a leading space on the first line.
+    paths = tuple(line[3:].strip() for line in output.splitlines()[:5] if len(line) > 3)
+    return WorktreeStatus(not output, paths)
 
 
 def git_worktree_clean(path: str | Path) -> bool:
-    """Return cleanliness, failing closed when Git cannot establish it."""
+    return git_worktree_status(path).clean
 
-    return git_output(_WORKTREE_STATUS, cwd=path) == ""
+
+def git_changed_paths(
+    config: MergetrainConfig,
+    worktree: Path,
+    base: str,
+    head: str,
+    *,
+    merge_base: bool = False,
+    pulse: Pulse | None = None,
+) -> tuple[str, ...]:
+    """Compare a branch to its fork point or a train to its exact base."""
+    comparison = ["--merge-base", "--no-renames"] if merge_base else ["--find-renames"]
+    # The runner retains a bounded text tail. Read the complete NUL-delimited
+    # diff without newline conversion, including both ends of moves and gitlinks.
+    with TemporaryDirectory() as directory:
+        output = Path(directory) / "paths"
+        run_command(
+            [
+                "git", "diff", "--name-status", "-z", *comparison, "--no-relative",
+                "--ignore-submodules=none", f"--output={output}", base, head, "--",
+            ],
+            cwd=worktree,
+            pulse=pulse,
+            **command_limits(config),
+        )
+        return parse_name_status_z(output.read_bytes().decode("utf-8"))
 
 
 _REF_REJECTION = re.compile(
@@ -267,17 +313,6 @@ def is_push_rejection(stderr: str) -> bool:
         or _PERMISSION_REJECTION.match(line)
         for line in (stderr or "").splitlines()
     )
-
-
-def git_dirty_paths(path: str | Path, *, limit: int = 5) -> list[str]:
-    completed = run_command(["git", *_WORKTREE_STATUS], cwd=path, check=False)
-    if completed.returncode != 0:
-        return []
-    # Each line starts with a two-column status, often a space. Stripping the
-    # whole output would shift the first path by one character.
-    lines = completed.stdout.splitlines()
-    paths = [line[3:].strip() for line in lines if len(line) > 3]
-    return paths[:limit]
 
 
 def git_remote_url(path: str | Path, remote: str) -> str:

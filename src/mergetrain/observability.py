@@ -720,14 +720,9 @@ def job_outcome(job: Job) -> dict[str, Any]:
     message, message_truncated = redact_and_bound(job.note or job.status)
 
     if job.status == "deployed":
-        severity = "success"
-        category = "deployed"
-        if job.verify_status == "failed":
-            severity = "warning"
-            category = "post_push_verification_failed"
-        elif job.verify_status == "unknown":
-            severity = "warning"
-            category = "post_push_verification_unknown"
+        warning = job.verification_warning
+        severity = "warning" if warning else "success"
+        category = warning or "deployed"
     elif job.status == "validated":
         severity = "success"
         category = "validated"

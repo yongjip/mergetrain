@@ -24,10 +24,9 @@ from .git_destination import ResolvedGitDestination
 from .git_ops import (
     delete_pending_ref,
     deploy_audit_ref_name,
-    git_dirty_paths,
     git_remote_ref_sha,
     git_rev_parse,
-    git_worktree_clean,
+    git_worktree_status,
     is_push_rejection,
     pending_ref_name,
     resolve_pending_ref,
@@ -71,17 +70,15 @@ class AtomicPush:
 
         head = git_rev_parse(worktree, "HEAD")
         try:
-            clean = git_worktree_clean(worktree)
+            status = git_worktree_status(worktree)
         except CommandFailed as exc:
             raise MergeBlocked(
                 "could not verify that the gated worktree is clean; blocking "
                 "because unknown worktree state must never be pushed"
             ) from exc
-        if head != deploy_sha or not clean:
-            if not clean:
-                dirty = git_dirty_paths(worktree)
-                dirty_hint = f" ({', '.join(dirty)})" if dirty else ""
-                detail = f"left the worktree dirty{dirty_hint}"
+        if head != deploy_sha or not status.clean:
+            if not status.clean:
+                detail = f"left the worktree dirty{status.hint}"
             else:
                 detail = f"moved HEAD to {head[:12]}"
             raise MergeBlocked(

@@ -25,7 +25,8 @@ from .command_runner import (
 from .config import GateConfig, MergetrainConfig, effective_gates
 from .errors import CancellationRequested, CommandFailed, MergetrainError
 from .gate_cache import GateEvidence
-from .path_gates import any_path_matches, parse_name_status_z
+from .git_ops import git_changed_paths
+from .path_gates import any_path_matches
 from .reuse import environment_sha
 
 GateProgress = Callable[[str, str, int, int, str], None]
@@ -312,27 +313,8 @@ class GateRunner:
             log.write("\npath-aware gate selection unavailable; running all gates\n")
             return None
         try:
-            completed = run_command(
-                [
-                    "git",
-                    "diff",
-                    "--name-status",
-                    "-z",
-                    "--find-renames",
-                    # diff.ignoreSubmodules, or a .gitmodules `ignore` the
-                    # train itself may set, would drop a changed gitlink and
-                    # skip the gates scoped to it.
-                    "--ignore-submodules=none",
-                    f"{base_ref}..{head_ref}",
-                    "--",
-                ],
-                cwd=worktree,
-                log=None,
-                pulse=pulse,
-                **command_limits(self.config),
-            )
-            return parse_name_status_z(completed.stdout)
-        except (CommandFailed, ValueError):
+            return git_changed_paths(self.config, worktree, base_ref, head_ref, pulse=pulse)
+        except (CommandFailed, OSError, ValueError):
             log.write("\npath-aware gate selection failed; running all gates\n")
             return None
 

@@ -238,7 +238,7 @@ class GitRunner:
             # verification was never established, so a completion event that reads
             # plain success would hide the one thing the operator has to discharge
             # (mergetrain verify).
-            if result.verify_status in {"failed", "unknown"}:
+            if result.verification_warning:
                 event_map["deployed"] = (
                     "complete",
                     "warning",

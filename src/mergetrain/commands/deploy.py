@@ -68,10 +68,7 @@ def _results_payload(results: list[Job]) -> dict[str, Any]:
     successful = sum(status_counts[status] for status in ("validated", "deployed"))
     # A failed verification, and one that did not finish (an error after the
     # push), both leave a deployed job in Attention.
-    warnings = sum(
-        job.status == "deployed" and job.verify_status in {"failed", "unknown"}
-        for job in results
-    )
+    warnings = any(job.verification_warning for job in results)
     if successful == len(results) and warnings:
         result = "warning"
     elif successful == len(results):

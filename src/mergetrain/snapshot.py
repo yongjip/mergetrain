@@ -82,10 +82,8 @@ def attention_reason_code(job: Job) -> str | None:
         return "pending_reconcile"
     if job.status == "blocked" and job.pending_deploy_sha:
         return "reconcile_conflict"
-    if job.status == "deployed" and job.verify_status == "failed":
-        return "post_push_verification_failed"
-    if job.status == "deployed" and job.verify_status == "unknown":
-        return "post_push_verification_unknown"
+    if warning := job.verification_warning:
+        return warning
     if job.conflict_with:
         return "semantic_conflict"
     if job.status in {"blocked", "failed"}:
