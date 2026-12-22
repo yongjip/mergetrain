@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Collect packaged tests in routine CI and run the full source distribution
+  suite during pre-release checks. Keep testing the archive before upload.
+
 - Run this repository's local gates on Python 3.15. Reuse unchanged validation
   results for up to 30 minutes and rerun on toolchain changes.
 

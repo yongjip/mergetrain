@@ -150,7 +150,7 @@ jobs:
           print(f"installed package: {package}")
           PY
           /tmp/mergetrain-smoke/bin/mergetrain demo --brief
-      - name: Extract and run the sdist's packaged test suite
+      - name: Check the sdist and collect its tests
         env:
           MERGETRAIN_SDIST_PYTHON: python
-        run: bash scripts/check_sdist.sh dist/*.tar.gz
+        run: bash scripts/check_sdist.sh --collect-only dist/*.tar.gz

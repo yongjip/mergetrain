@@ -30,6 +30,20 @@ class CIMatrixTests(unittest.TestCase):
             ],
         )
 
+    def test_sdist_test_execution_is_reserved_for_release(self):
+        for workflow_name, job, options in (
+            ("ci.yml", "package", "--collect-only "),
+            ("release-checks.yml", "sdist", ""),
+            ("release.yml", "build", ""),
+        ):
+            with self.subTest(workflow=workflow_name):
+                steps = workflow(workflow_name)["jobs"][job]["steps"]
+                commands = [step.get("run", "") for step in steps]
+                self.assertIn(
+                    f"bash scripts/check_sdist.sh {options}dist/*.tar.gz",
+                    "\n".join(commands),
+                )
+
     def test_release_checks_expand_only_the_matrix(self):
         release = workflow("release-checks.yml")
         self.assertEqual(set(release["on"]), {"workflow_dispatch"})

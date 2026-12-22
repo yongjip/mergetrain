@@ -53,8 +53,8 @@ Every pull request runs:
   Windows (3.13), also run on pushes to main;
 - version, changelog, and security support-policy consistency checks;
 - immutable full-commit pins for every external GitHub Action;
-- isolated sdist and wheel builds, followed by extraction and execution of the
-  packaged sdist's own collection and test suite;
+- isolated sdist and wheel builds, followed by extraction, required-file
+  checks, installation and test collection in the sdist;
 - `twine check --strict` on both distributions; and
 - a clean-environment wheel install that confirms Python imports the installed
   package and runs the self-checking `mergetrain demo --brief` walkthrough; and
@@ -82,6 +82,9 @@ python -m venv "$smoke"
 "$smoke/bin/python" -m pip install dist/mergetrain-0.1.0-py3-none-any.whl
 "$smoke/bin/mergetrain" --version
 "$smoke/bin/mergetrain" demo --brief
+# Routine CI
+bash scripts/check_sdist.sh --collect-only dist/mergetrain-0.1.0.tar.gz
+# Release checks
 bash scripts/check_sdist.sh dist/mergetrain-0.1.0.tar.gz
 ```
 
@@ -206,6 +209,8 @@ an upload that already succeeded.
 4. After integrating the release preparation, run the **Release compatibility**
    workflow on `main` before tagging. This manual run tests Python 3.10–3.15
    on both Ubuntu and Intel macOS plus Windows 3.13 (13 combinations).
+   A separate job builds the sdist and runs its entire packaged test suite.
+   The publication workflow also tests the exact archive it uploads.
 
    ```sh
    gh workflow run release-checks.yml --ref main

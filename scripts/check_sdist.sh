@@ -2,8 +2,13 @@
 # Prove that the published source archive can install and run its own tests.
 set -euo pipefail
 
+collect_only=false
+if [ "${1:-}" = "--collect-only" ]; then
+  collect_only=true
+  shift
+fi
 if [ "$#" -ne 1 ]; then
-  echo "usage: scripts/check_sdist.sh DIST.tar.gz" >&2
+  echo "usage: scripts/check_sdist.sh [--collect-only] DIST.tar.gz" >&2
   exit 2
 fi
 
@@ -42,7 +47,9 @@ done
 "$venv/bin/python" -m pip install -e "${package_root}[dev]"
 (
   cd "$package_root"
-  "$venv/bin/python" -m pytest --collect-only -q
-  "$venv/bin/python" -m pytest -q
+  if [ "$collect_only" = true ]; then
+    "$venv/bin/python" -m pytest --collect-only -q
+  else
+    "$venv/bin/python" -m pytest -q
+  fi
 )
-echo "sdist self-test OK: $package_root"
