@@ -62,7 +62,29 @@ from mergetrain.persistence.recovery import (
 from mergetrain.persistence.schema import SCHEMA_VERSION
 
 
+@contextmanager
+def windows_open_process_error(code: int):
+    with (
+        patch("mergetrain.persistence.leases.os") as platform,
+        patch("ctypes.WinDLL", create=True) as dll,
+        patch("ctypes.get_last_error", create=True, return_value=code),
+    ):
+        platform.name = "nt"
+        dll.return_value.OpenProcess.return_value = 0
+        yield
+
+
 class OwnerLivenessTests(unittest.TestCase):
+    def test_windows_open_process_errors(self) -> None:
+        for code, expected in (
+            (5, Liveness.ALIVE),  # ERROR_ACCESS_DENIED
+            (87, Liveness.DEAD),  # ERROR_INVALID_PARAMETER
+            (8, Liveness.UNKNOWN),  # ERROR_NOT_ENOUGH_MEMORY
+            (0, Liveness.UNKNOWN),  # No error detail
+        ):
+            with self.subTest(code=code), windows_open_process_error(code):
+                self.assertEqual(owner_liveness("runner:123"), expected)
+
     def test_current_process_is_alive_without_signalling_itself(self) -> None:
         # Regression for #33: on Windows os.kill(pid, 0) sends CTRL_C_EVENT
         # (signal 0 == CTRL_C_EVENT) instead of probing, raising an
@@ -1381,6 +1403,14 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn("token", get_lock(conn).to_dict())
         release_runner_lock(conn, owner=f"user:{os.getpid()}", token=lock.token)
         self.assertIsNone(get_lock(conn))
+
+    def test_windows_probe_failure_preserves_unexpired_lease(self) -> None:
+        conn = self.make_conn()
+        lock = acquire_runner_lock(conn, owner=default_owner())
+        with windows_open_process_error(8):
+            with self.assertRaises(LockHeld):
+                acquire_runner_lock(conn, owner="other:456")
+            self.assertEqual(active_runner_lock(conn).token, lock.token)
 
     def test_expired_lease_is_reclaimable_even_if_pid_alive(self) -> None:
         conn = self.make_conn()

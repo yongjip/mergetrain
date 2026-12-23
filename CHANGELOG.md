@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, treat inconclusive `OpenProcess` failures as unknown so another
+  runner cannot take over an unexpired lease on a transient probe error.
+
 ## 3.9.0 - 2026-12-23
 
 ### Upgrade notes

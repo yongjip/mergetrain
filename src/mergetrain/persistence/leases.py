@@ -39,19 +39,19 @@ def _windows_liveness(pid: int) -> str:
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
     STILL_ACTIVE = 259
     ERROR_ACCESS_DENIED = 5
+    ERROR_INVALID_PARAMETER = 87
     try:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
         handle = kernel32.OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION, False, pid
         )
         if not handle:
-            # No such pid → DEAD; exists but not openable (access denied) →
-            # ALIVE; anything else is inconclusive.
-            return (
-                Liveness.ALIVE
-                if ctypes.get_last_error() == ERROR_ACCESS_DENIED  # type: ignore[attr-defined]
-                else Liveness.DEAD
-            )
+            error = ctypes.get_last_error()  # type: ignore[attr-defined]
+            if error == ERROR_ACCESS_DENIED:
+                return Liveness.ALIVE
+            if error == ERROR_INVALID_PARAMETER:
+                return Liveness.DEAD
+            return Liveness.UNKNOWN
         try:
             exit_code = wintypes.DWORD()
             if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
